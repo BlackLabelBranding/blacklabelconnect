@@ -1,13 +1,13 @@
 import { adaptEmployeeInbox, adaptEmployeeInboxThread } from '../inbox';
 import type { EmployeeInbox, EmployeeInboxThread } from '../contracts/inbox';
-import { supabase } from '../lib/supabase';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 function boundedLimit(value: number, fallback: number, maximum: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(1, Math.min(Math.trunc(value), maximum));
 }
 
-export async function fetchEmployeeInbox(limit = 50): Promise<EmployeeInbox> {
+export async function fetchEmployeeInbox(supabase: SupabaseClient | null, limit = 50): Promise<EmployeeInbox> {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
   }
@@ -24,6 +24,7 @@ export async function fetchEmployeeInbox(limit = 50): Promise<EmployeeInbox> {
 }
 
 export async function fetchEmployeeInboxThread(
+  supabase: SupabaseClient | null,
   conversationId: string,
   limit = 100,
 ): Promise<EmployeeInboxThread> {
