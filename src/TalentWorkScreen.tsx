@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { MobileBootstrap } from './contracts/bootstrap';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 
 type Task = { id:number; title:string; description:string|null; status:string|null; priority:string|null; due_date:string|null; department:string|null };
@@ -13,6 +13,7 @@ const dateText=(value:string|null)=>value?new Date(value).toLocaleDateString('en
 const locationText=(item:{location_name:string|null;city:string|null;state:string|null})=>[item.location_name,item.city,item.state].filter(Boolean).join(', ')||'Location not set';
 
 export function TalentWorkScreen({ bootstrap }: { bootstrap: MobileBootstrap }) {
+  const {client: supabase, review} = useBackend();
  const [data,setData]=useState<WorkData>(EMPTY);
  const [filter,setFilter]=useState<'tasks'|'gigs'|'invitations'>('tasks');
  const [loading,setLoading]=useState(true);
@@ -51,7 +52,7 @@ export function TalentWorkScreen({ bootstrap }: { bootstrap: MobileBootstrap }) 
  return <ScrollView contentContainerStyle={styles.screen}>
   <Text style={styles.kicker}>BLACK LABEL CONNECT</Text>
   <Text style={styles.title}>Work</Text>
-  <Text style={styles.muted}>Your real tasks, invitations, and confirmed assignments from Black Label Hub.</Text>
+  <Text style={styles.muted}>{review ? 'Sample tasks, invitations and assignments. No real bookings or payments.' : 'Your real tasks, invitations, and confirmed assignments from Black Label Hub.'}</Text>
   <View style={styles.filters}>{(['tasks','gigs','invitations'] as const).map(item=><Pressable key={item} accessibilityRole="button" accessibilityState={{selected:filter===item}} onPress={()=>setFilter(item)} style={[styles.filterButton,filter===item&&styles.filterActive]}><Text style={[styles.filterText,filter===item&&styles.filterTextActive]}>{item==='tasks'?'Tasks':item==='gigs'?`Gigs${data.gigs.some(g=>g.assignment_status==='offered')?' •':''}`:'Invitations'}</Text></Pressable>)}</View>
   <Pressable onPress={()=>void load()} disabled={loading} style={styles.refresh}><Text style={styles.link}>{loading?'Loading…':'Refresh work'}</Text></Pressable>
   {loading?<ActivityIndicator color={colors.amber}/>:null}

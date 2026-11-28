@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, CheckSquare2, Clock3, Inbox, RefreshCw, ContactRound, UserRound, ChevronRight, Package, ArrowLeft, CreditCard } from 'lucide-react-native';
 import type { MobileBootstrap, TabKey } from '../contracts/bootstrap';
-import { supabase } from '../lib/supabase';
+import { useBackend } from '../lib/BackendContext';
 import { colors } from '../theme';
 
 type ClockStatus = 'loading' | 'in' | 'out' | 'unknown';
@@ -15,6 +15,7 @@ const OPEN = new Set(['complete', 'completed', 'done', 'cancelled', 'canceled'])
 const firstName = (name: string) => name.split(/\s+/)[0] || 'there';
 
 export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBootstrap; onNavigate: (tab: TabKey, section?: 'clock' | 'directory') => void }) {
+  const {client: supabase, review} = useBackend();
   const [posError,setPosError]=useState(false);
   const [canUsePOS,setCanUsePOS]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
@@ -78,7 +79,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
       'time-clock': { tab: 'more', icon: Clock3, section: 'clock' },
       directory: { tab: 'inbox', icon: ContactRound, section: 'directory' },
     };
-    if(app.destination==='pos') return canUsePOS?{key:app.app_key,title:'POS',caption:'Point of sale',accent:'#E3B54F',tab:'home',icon:CreditCard,externalUrl:'https://blacklabelhub.com/financial/pos'}:null;
+    if(app.destination==='pos') return !review&&canUsePOS?{key:app.app_key,title:'POS',caption:'Point of sale',accent:'#E3B54F',tab:'home',icon:CreditCard,externalUrl:'https://blacklabelhub.com/financial/pos'}:null;
     const route = routes[app.destination];
     if (!route || !bootstrap.navigation[route.tab]) return null;
     return { key: app.app_key, title: app.title, caption: ({work:'Tasks & projects',inbox:'Communications',calendar:'Your schedule','time-clock':'Punches & shifts',directory:'Team & clients'} as Record<string,string>)[app.destination] ?? app.description, accent: /^#[0-9a-f]{6}$/i.test(app.accent) ? app.accent : '#E8B83F', tab: route.tab, icon: route.icon, section: route.section };

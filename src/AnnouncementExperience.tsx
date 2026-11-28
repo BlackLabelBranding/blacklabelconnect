@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 import { EmployeeNotificationOptIn } from './EmployeeNotificationOptIn';
 
 type Announcement = { id: string; broadcastId: string; title: string; body: string; createdAt: string; readAt: string | null };
 export function AnnouncementExperience({ onBack }: { onBack: () => void }) {
+  const {client: supabase} = useBackend();
  const [items,setItems] = useState<Announcement[]>([]);
  const [loading,setLoading] = useState(true);
  const [error,setError] = useState<string | null>(null);

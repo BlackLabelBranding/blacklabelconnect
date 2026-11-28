@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 
 type AudienceGroup = { id: string; name: string; description: string | null; contactCount: number; phoneCount: number; eligibleToSend: number };
@@ -16,6 +16,7 @@ type BroadcastDraft = {
 };
 
 export function BroadcastExperience({ onBack }: { onBack: () => void }) {
+  const {client: supabase} = useBackend();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [drafts, setDrafts] = useState<BroadcastDraft[]>([]);

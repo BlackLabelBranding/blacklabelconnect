@@ -18,7 +18,8 @@ import { AppShell } from './AppShell';
 import { LoginAtmosphere, LoginBranding } from './components/LoginBranding';
 import { BLACK_LABEL_ACCOUNT_PORTAL_URL } from './auth/config';
 import type { MobileBootstrap } from './contracts/bootstrap';
-import { supabase, supabaseConfigError } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
+import { APP_REVIEW_EMAIL, isReviewEmail } from './auth/review-config';
 import { fetchMobileBootstrap } from './services/mobileBootstrap';
 import { colors, spacing } from './theme';
 
@@ -32,17 +33,18 @@ function messageFor(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong while starting the app.';
 }
 
-export function BootstrapGate() {
+export function BootstrapGate({onOpenReview,onExitReview}: {onOpenReview?:()=>void; onExitReview?:()=>void} = {}) {
+  const {client: supabase, configError: supabaseConfigError} = useBackend();
   const [state, setState] = useState<StartupState>({ status: 'loading' });
 
   const loadBootstrap = useCallback(async () => {
     setState({ status: 'loading' });
     try {
-      setState({ status: 'ready', bootstrap: await fetchMobileBootstrap() });
+      setState({ status: 'ready', bootstrap: await fetchMobileBootstrap(supabase) });
     } catch (error) {
       setState({ status: 'error', message: messageFor(error) });
     }
-  }, []);
+  }, [supabase]);
 
   useEffect(() => {
     if (!supabase) {
@@ -99,14 +101,14 @@ export function BootstrapGate() {
       appStateListener?.remove();
       if (Platform.OS !== 'web') client.auth.stopAutoRefresh();
     };
-  }, [loadBootstrap]);
+  }, [loadBootstrap, supabase, supabaseConfigError]);
 
   if (state.status === 'loading') {
     return <CenteredMessage busy title="Loading Black Label" detail="Resolving your authorized workspace." />;
   }
 
   if (state.status === 'signed-out') {
-    return <SignInScreen initialError={state.error} />;
+    return <SignInScreen initialError={state.error} onOpenReview={onOpenReview} onExitReview={onExitReview} />;
   }
 
   if (state.status === 'error') {
@@ -137,14 +139,16 @@ export function BootstrapGate() {
   );
 }
 
-function SignInScreen({ initialError }: { initialError?: string }) {
-  const [email, setEmail] = useState('');
+function SignInScreen({ initialError, onOpenReview, onExitReview }: { initialError?: string; onOpenReview?:()=>void; onExitReview?:()=>void }) {
+  const {client: supabase, review} = useBackend();
+  const [email, setEmail] = useState(review ? APP_REVIEW_EMAIL : '');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
 
   const submit = async () => {
     if (!supabase || busy) return;
+    if (review !== isReviewEmail(email)) { setError(review ? 'Use the dedicated App Review account.' : 'Use the App Review sign-in link for the review account.'); return; }
     setBusy(true);
     setError(undefined);
     const result = await supabase.auth.signInWithPassword({
@@ -181,7 +185,8 @@ function SignInScreen({ initialError }: { initialError?: string }) {
         >
           <View style={styles.loginCard}>
             <LoginBranding />
-            <Text style={styles.loginHeading}>Sign In</Text>
+            <Text style={styles.loginHeading}>{review ? "App Review Sign In" : "Sign In"}</Text>
+            {review ? <Text style={styles.detail}>Isolated workspace with demonstration data.</Text> : null}
             <TextInput
               autoCapitalize="none"
               autoComplete="email"
@@ -217,9 +222,11 @@ function SignInScreen({ initialError }: { initialError?: string }) {
             >
               {busy ? <ActivityIndicator color="#08090C" /> : <Text style={styles.loginButtonText}>Sign In  →</Text>}
             </Pressable>
-            <Pressable onPress={() => void openPasswordRecovery()} style={styles.secondaryButton}>
+            {!review ? <Pressable onPress={() => void openPasswordRecovery()} style={styles.secondaryButton}>
               <Text style={styles.loginRecovery}>Forgot password?</Text>
-            </Pressable>
+            </Pressable> : null}
+            {onOpenReview ? <Pressable onPress={onOpenReview} disabled={busy} style={styles.secondaryButton}><Text style={styles.loginRecovery}>App Review sign-in</Text></Pressable> : null}
+            {onExitReview ? <Pressable onPress={onExitReview} disabled={busy} style={styles.secondaryButton}><Text style={styles.loginRecovery}>Return to Black Label sign-in</Text></Pressable> : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
