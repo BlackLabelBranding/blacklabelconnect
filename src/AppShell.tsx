@@ -7,7 +7,7 @@ import { getEnabledTabs } from './navigation';
 import { CalendarScreen, InboxScreen, MoreScreen, WorkScreen } from './screens';
 import { HomeLaunchpad } from './components/HomeLaunchpad';
 import { colors } from './theme';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { useDevicePushRegistration } from './useDevicePushRegistration';
 
 export function AppShell({
@@ -17,6 +17,7 @@ export function AppShell({
   bootstrap: MobileBootstrap;
   onSignOut: () => void;
 }) {
+  const {client: supabase, review} = useBackend();
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [section,setSection]=useState<'clock'|'directory'|undefined>();
   const navigate=(tab:TabKey,next?:'clock'|'directory')=>{setSection(next);setActiveTab(tab);};
@@ -56,6 +57,7 @@ export function AppShell({
     <SafeAreaView style={styles.canvas}>
       <View style={[styles.app, constrained && styles.appConstrained]}>
         {activeTab !== 'inbox' ? <AppHeader bootstrap={bootstrap} photoUrl={employeePhoto} onOpenAccount={() => navigate('more')} /> : null}
+        {review ? <Text style={{color:colors.amber,backgroundColor:colors.surface,padding:8,textAlign:"center",fontWeight:"700"}}>DEMO WORKSPACE · Fictional data</Text> : null}
         <View style={styles.content}>
           {activeTab === 'home' ? <HomeLaunchpad bootstrap={bootstrap} onNavigate={navigate} /> : null}
           {activeTab === 'inbox' ? <InboxScreen initialDirectory={section==='directory'} /> : null}

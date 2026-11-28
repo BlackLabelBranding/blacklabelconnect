@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 
 export function useDevicePushRegistration(userId: string) {
+  const {client: backendClient, review} = useBackend();
+  const supabase = review ? null : backendClient;
   const [status, setStatus] = useState<'unsupported'|'checking'|'registered'|'denied'|'error'>('checking');
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

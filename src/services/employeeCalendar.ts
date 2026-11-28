@@ -1,8 +1,8 @@
 import { adaptEmployeeCalendar, getEmployeeCalendarWindow } from '../calendar';
 import type { EmployeeCalendar } from '../contracts/calendar';
-import { supabase } from '../lib/supabase';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function fetchEmployeeCalendar(now = new Date()): Promise<EmployeeCalendar> {
+export async function fetchEmployeeCalendar(supabase: SupabaseClient | null, now = new Date()): Promise<EmployeeCalendar> {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
   }

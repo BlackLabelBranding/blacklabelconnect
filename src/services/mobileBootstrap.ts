@@ -1,8 +1,8 @@
 import { adaptMobileBootstrap } from '../bootstrap';
 import type { MobileBootstrap } from '../contracts/bootstrap';
-import { supabase } from '../lib/supabase';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function fetchMobileBootstrap(): Promise<MobileBootstrap> {
+export async function fetchMobileBootstrap(supabase: SupabaseClient | null): Promise<MobileBootstrap> {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
   }

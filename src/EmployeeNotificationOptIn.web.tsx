@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 type Announcement = { id: string; title: string; body: string };
 export function EmployeeNotificationOptIn() {
+  const {client: backendClient, review} = useBackend();
+  const supabase = review ? null : backendClient;
  const [permission,setPermission]=useState(typeof Notification==='undefined'?'unsupported':Notification.permission);
  const [enabled,setEnabled]=useState(false);
  const seen=useRef<Set<string> | null>(null);

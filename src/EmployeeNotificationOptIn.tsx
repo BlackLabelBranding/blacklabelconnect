@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 
 // Explicit employee opt-in; never registers a device until the user taps Enable.
 export function EmployeeNotificationOptIn() {
+  const {client: backendClient, review} = useBackend();
+  const supabase = review ? null : backendClient;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Push notifications are optional.');
   const register = async () => {
