@@ -3,7 +3,7 @@ import { Image, Pressable, ActivityIndicator, Switch, TextInput, Platform } from
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bell, BriefcaseBusiness, Clock3, MapPin, ShieldCheck } from 'lucide-react-native';
 
@@ -69,6 +69,7 @@ export function MoreScreen({
   onPhotoChanged: (url: string | null) => void;
   employeeTitle: string | null;
 }) {
+  const {client: supabase} = useBackend();
   const [section, setSection] = useState<'main' | 'notifications' | 'files' | 'clock'>(initialSection);
   const [prefs, setPrefs] = useState({ email_enabled: true, sms_enabled: false, push_enabled: true, high_priority_only: false });
   const [prefsBusy, setPrefsBusy] = useState(false);

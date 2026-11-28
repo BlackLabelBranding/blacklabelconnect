@@ -43,13 +43,14 @@ import { BroadcastExperience } from './BroadcastExperience';
 import { AnnouncementExperience } from './AnnouncementExperience';
 import { ManagerBroadcastExperience } from './ManagerBroadcastExperience';
 import { TeamChatExperience, rpc, type Peer, type Group, type Thread } from './TeamChatExperience';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 
 type CrmContact = { id: number; full_name: string | null; company_name: string | null; email: string | null; phone: string | null; avatar_url: string | null };
 const contactFields='id,full_name,company_name,email,phone,avatar_url';
 const phoneKey=(value:string|null|undefined)=>{const d=(value??'').replace(/\D/g,'');return d.length===10?'1'+d:d;};
 const contactName=(c:CrmContact)=>c.full_name?.trim()||c.company_name?.trim()||c.phone||'CRM contact';
 function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:()=>void;onSaved:(c:CrmContact)=>void}){
+  const {client: supabase} = useBackend();
   const [draft,setDraft]=useState({full_name:contact.full_name??'',company_name:contact.company_name??'',phone:contact.phone??'',email:contact.email??'',avatar_url:contact.avatar_url??''});
   const [busy,setBusy]=useState(false);const [error,setError]=useState('');
   async function save(){
@@ -138,6 +139,7 @@ function ThreadExperience({
   conversation: EmployeeInboxConversation;
   onBack: () => void;
 }) {
+  const {client: supabase} = useBackend();
   const [thread, setThread] = useState<EmployeeInboxThread | null>(null);
   const [draft, setDraft] = useState('');
   const threadScrollRef = useRef<ScrollView>(null);
@@ -150,7 +152,7 @@ function ThreadExperience({
     refresh ? setRefreshing(true) : setLoading(true);
     setError(null);
     try {
-      setThread(await fetchEmployeeInboxThread(conversation.id));
+      setThread(await fetchEmployeeInboxThread(supabase, conversation.id));
     } catch (caught) {
       setThread(null);
       setError(caught instanceof Error ? caught.message : 'Conversation could not be loaded.');
@@ -275,6 +277,7 @@ function StatePanel({
 }
 
 export function InboxExperience({initialDirectory=false}:{initialDirectory?:boolean}={}) {
+  const {client: supabase, review} = useBackend();
   const [inbox,setInbox]=useState<EmployeeInbox|null>(null);
   const [peers,setPeers]=useState<Peer[]>([]);
   const [threads,setThreads]=useState<Thread[]>([]);
@@ -328,6 +331,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
     if(!digits)return;
     const number=(raw.startsWith('+')?'+':'')+digits;
     setCrmError('');
+    if(review){setCrmError('External calling is disabled in the demonstration workspace.');return;}
     void Linking.openURL('tel:'+number).catch(()=>setCrmError('Unable to open your device calling app. You can copy the phone number from the contact details.'));
   };
   const [showTools,setShowTools]=useState(false);
@@ -341,7 +345,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
     inFlight.current=true;
     if(refresh)setRefreshing(true);
     try {
-      const [external,directory,direct,groupList]=await Promise.allSettled([fetchEmployeeInbox(),rpc<Peer[]>('connect_messageable_employees'),rpc<Thread[]>('connect_my_direct_threads'),rpc<Group[]>('connect_my_groups')]);
+      const [external,directory,direct,groupList]=await Promise.allSettled([fetchEmployeeInbox(supabase),rpc<Peer[]>(supabase, 'connect_messageable_employees'),rpc<Thread[]>(supabase, 'connect_my_direct_threads'),rpc<Group[]>(supabase, 'connect_my_groups')]);
       const failures:string[]=[];
       if(external.status==='fulfilled'){
         setInbox(external.value);
@@ -370,7 +374,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
       if(direct.status==='fulfilled')setThreads(direct.value);else failures.push('Direct messages unavailable.');
       if(groupList.status==='fulfilled'){
         setGroups(groupList.value);
-        const latest=await Promise.allSettled(groupList.value.map(async g=>({id:g.id,messages:await rpc<Array<{body:string;created_at:string;sender_name:string}>>('connect_group_messages',{p_thread:g.id,p_limit:1})})));
+        const latest=await Promise.allSettled(groupList.value.map(async g=>({id:g.id,messages:await rpc<Array<{body:string;created_at:string;sender_name:string}>>(supabase, 'connect_group_messages',{p_thread:g.id,p_limit:1})})));
         setGroupLatest(previous=>{const next={...previous};for(const result of latest){if(result.status==='fulfilled'){const m=result.value.messages[0];if(m)next[result.value.id]=m;else delete next[result.value.id];}}return next;});
       }else failures.push('Groups unavailable.');
       const ids=Array.from(new Set([...(directory.status==='fulfilled'?directory.value.map(p=>p.user_id):[]),...(direct.status==='fulfilled'?direct.value.map(t=>t.peer_id):[])]));

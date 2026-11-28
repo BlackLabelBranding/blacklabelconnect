@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ArrowLeft, Send } from 'lucide-react-native';
-import { supabase } from './lib/supabase';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 
 export type Peer = { user_id: string; name: string };
@@ -9,13 +10,14 @@ export type Thread = { id: string; peer_id: string; peer_name: string; last_body
 export type Group = { id: string; name: string; created_at: string };
 type GroupMessage = { id: string; sender_id: string; sender_name: string; body: string; created_at: string };
 type Message = { id: string; sender_id: string; body: string; created_at: string };
-export async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
+export async function rpc<T>(supabase: SupabaseClient | null, name: string, args?: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Messaging is not configured.');
   const { data, error } = await supabase.rpc(name, args ?? {});
   if (error) throw new Error(error.message);
   return data as T;
 }
 export function TeamChatExperience({ onBack, embedded = false, initialPeer = null, initialGroup = null }: { onBack: () => void; embedded?: boolean; initialPeer?: Peer | null; initialGroup?: Group | null }) {
+  const {client: supabase} = useBackend();
   const [groups, setGroups] = useState<Group[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<Group | null>(initialGroup);
   const [groupMessages, setGroupMessages] = useState<GroupMessage[]>([]);
@@ -32,9 +34,9 @@ export function TeamChatExperience({ onBack, embedded = false, initialPeer = nul
   const load = useCallback(async () => {
     try {
       const [directory, list, groupList] = await Promise.all([
-        rpc<Peer[]>('connect_messageable_employees'),
-        rpc<Thread[]>('connect_my_direct_threads'),
-        rpc<Group[]>('connect_my_groups'),
+        rpc<Peer[]>(supabase, 'connect_messageable_employees'),
+        rpc<Thread[]>(supabase, 'connect_my_direct_threads'),
+        rpc<Group[]>(supabase, 'connect_my_groups'),
       ]);
       setPeers(directory); setThreads(list); setGroups(groupList); setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load team chat.'); }
@@ -53,7 +55,7 @@ export function TeamChatExperience({ onBack, embedded = false, initialPeer = nul
   const activeThread = threads.find(t => t.peer_id === selected?.user_id);
   const loadMessages = useCallback(async () => {
     if (!activeThread) { setMessages([]); return; }
-    try { setMessages(await rpc<Message[]>('connect_my_direct_messages', { p_thread: activeThread.id, p_limit: 100 })); setError(''); }
+    try { setMessages(await rpc<Message[]>(supabase, 'connect_my_direct_messages', { p_thread: activeThread.id, p_limit: 100 })); setError(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load messages.'); }
   }, [activeThread?.id]);
   useEffect(() => {
@@ -64,7 +66,7 @@ export function TeamChatExperience({ onBack, embedded = false, initialPeer = nul
   }, [loadMessages, selected?.user_id]);
   const loadGroupMessages = useCallback(async () => {
     if (!selectedGroup) return;
-    try { setGroupMessages(await rpc<GroupMessage[]>('connect_group_messages', { p_thread: selectedGroup.id, p_limit: 100 })); setError(''); }
+    try { setGroupMessages(await rpc<GroupMessage[]>(supabase, 'connect_group_messages', { p_thread: selectedGroup.id, p_limit: 100 })); setError(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load group messages.'); }
   }, [selectedGroup?.id]);
   useEffect(() => {
@@ -76,7 +78,7 @@ export function TeamChatExperience({ onBack, embedded = false, initialPeer = nul
   const sendGroup = async () => {
     if (!selectedGroup || !draft.trim() || busy) return;
     setBusy(true); setError('');
-    try { await rpc<string>('connect_send_group_message', { p_thread: selectedGroup.id, p_body: draft.trim() }); setDraft(''); await loadGroupMessages(); }
+    try { await rpc<string>(supabase, 'connect_send_group_message', { p_thread: selectedGroup.id, p_body: draft.trim() }); setDraft(''); await loadGroupMessages(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Group message could not be sent.'); }
     finally { setBusy(false); }
   };
@@ -84,7 +86,7 @@ export function TeamChatExperience({ onBack, embedded = false, initialPeer = nul
     if (!selected || !draft.trim() || busy) return;
     setBusy(true); setError('');
     try {
-      await rpc<string>('connect_send_direct_message', { p_recipient: selected.user_id, p_body: draft.trim() });
+      await rpc<string>(supabase, 'connect_send_direct_message', { p_recipient: selected.user_id, p_body: draft.trim() });
       setDraft('');
       await load();
       // First message creates the thread. Refreshing the thread list makes it available.

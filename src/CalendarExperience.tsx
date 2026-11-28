@@ -4,6 +4,7 @@ import { CalendarDays, ChevronRight, Clock3, MapPin, RefreshCw } from 'lucide-re
 
 import type { CalendarTone, EmployeeCalendar, EmployeeCalendarEvent } from './contracts/calendar';
 import { toneForCalendarEvent } from './calendar';
+import { useBackend } from './lib/BackendContext';
 import { fetchEmployeeCalendar } from './services/employeeCalendar';
 import { colors, spacing } from './theme';
 
@@ -88,6 +89,7 @@ function EventRow({ event }: { event: EmployeeCalendarEvent }) {
 }
 
 export function CalendarExperience() {
+  const {client: supabase} = useBackend();
   const [view, setView] = useState<CalendarView>('upcoming');
   const [calendar, setCalendar] = useState<EmployeeCalendar | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export function CalendarExperience() {
     refresh ? setRefreshing(true) : setLoading(true);
     setError(null);
     try {
-      setCalendar(await fetchEmployeeCalendar(now));
+      setCalendar(await fetchEmployeeCalendar(supabase, now));
     } catch (caught) {
       setCalendar(null);
       setError(caught instanceof Error ? caught.message : 'Calendar could not be loaded.');

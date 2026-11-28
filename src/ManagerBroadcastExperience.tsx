@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { supabase } from './lib/supabase';
+import { useBackend } from './lib/BackendContext';
 import { colors, spacing } from './theme';
 
 type ReviewItem = { id: string; title: string; body: string; audience: string; channels: string[]; approvalStatus: string; publishedAt: string | null; createdAt: string };
 export function ManagerBroadcastExperience({ onBack }: { onBack: () => void }) {
+  const {client: supabase} = useBackend();
  const [items,setItems]=useState<ReviewItem[]>([]);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState<string | null>(null);
