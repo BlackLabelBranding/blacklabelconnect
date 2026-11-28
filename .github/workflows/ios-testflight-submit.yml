@@ -1,0 +1,75 @@
+name: Connect iOS Submit to TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "Exact Expo iOS production build UUID (defaults to Build 4)"
+        required: true
+        type: string
+        default: "4b7d19ed-e716-4115-82f4-92c369450542"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connect-ios-testflight-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Upload existing iOS build to App Store Connect
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      BUILD_ID: ${{ inputs.build_id }}
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate configuration and build ID
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN repository Actions secret is missing."
+            exit 1
+          fi
+          if [[ ! "$BUILD_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "::error::Enter an exact Expo build UUID."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and EAS CLI
+        run: |
+          npm ci
+          npm install --global eas-cli@18.13.1
+
+      - name: Inspect selected build
+        shell: bash
+        run: |
+          set -euo pipefail
+          eas build:view "$BUILD_ID" --json > /tmp/connect-selected-build.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const b=JSON.parse(fs.readFileSync("/tmp/connect-selected-build.json","utf8"));
+            if(b.id!==process.env.BUILD_ID || b.status!=="FINISHED" || b.platform!=="IOS" || b.distribution!=="STORE" || b.buildProfile!=="production"){
+              console.error("Selected build must be a finished iOS store build using the production profile.");
+              process.exit(1);
+            }
+            const projectId=b.project?.id ?? b.projectId;
+            if(projectId!=="652840aa-94e0-484f-a4a5-d887c703de95"){
+              console.error("Selected build is not from Black Label Connect.");
+              process.exit(1);
+            }
+            console.log("Verified iOS production build:", b.id);
+          '
+
+      - name: Submit selected binary (not App Review)
+        run: eas submit --platform ios --profile production --id "$BUILD_ID" --non-interactive --wait
