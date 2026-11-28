@@ -2,6 +2,11 @@
 
 Status: development only. Do not merge or submit until the new environment and native build pass acceptance tests.
 
+## Environment ownership — owner decision, 2026-11-28
+Black Label Demo is part of the BLB Dashboard / Black Label command-center ecosystem, NOT BLB Modules. BLB Modules is reserved for independent applications or experiments unrelated to the command center. Demo belongs in the same Supabase organization as BLB Dashboard but must have its own physically isolated project, authentication, storage, and credentials.
+
+**DEMO / TEST DATA ONLY — NEVER PRODUCTION.** Every demo-facing screen, environment inventory entry, seed script, migration, README and developer instruction must clearly identify this classification. Use a visible persistent demo banner, explicit DEMO or TEST environment naming, and synthetic records only. Never infer real business activity, revenue, employee attendance, client balances, or inventory from demo records. Never import live data into demo or synchronize demo records back to production. Do not route real messages, transactions, calendar updates, payroll, or notifications from demo. All database changes and migrations must verify their target project before execution. Treat demo project IDs as a separate allowlist, and do not enable demo mode until its exact project ref is verified.
+
 ## Isolation contract
 - Provision a new Supabase project named Black Label Demo, not a branch of or a copy of production data.
 - Configure only its HTTPS endpoint and publishable key in EXPO_PUBLIC_REVIEW_SUPABASE_URL and EXPO_PUBLIC_REVIEW_SUPABASE_PUBLISHABLE_KEY.
