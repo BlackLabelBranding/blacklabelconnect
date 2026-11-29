@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, CheckSquare2, Clock3, Inbox, RefreshCw, ContactRound, UserRound, ChevronRight, Package, ArrowLeft, CreditCard } from 'lucide-react-native';
 import type { MobileBootstrap, TabKey } from '../contracts/bootstrap';
 import { useBackend } from '../lib/BackendContext';
+import BoothRegister from './BoothRegister';
 import { colors } from '../theme';
 
 type ClockStatus = 'loading' | 'in' | 'out' | 'unknown';
@@ -16,8 +17,8 @@ const firstName = (name: string) => name.split(/\s+/)[0] || 'there';
 
 export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBootstrap; onNavigate: (tab: TabKey, section?: 'clock' | 'directory') => void }) {
   const {client: supabase, review} = useBackend();
-  const [posError,setPosError]=useState(false);
   const [canUsePOS,setCanUsePOS]=useState(false);
+  const [showPOS,setShowPOS]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
   const [clock, setClock] = useState<ClockStatus>('loading');
   const [tasks, setTasks] = useState<WorkTask[]>([]);
@@ -92,6 +93,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
   const nextTask = openTasks[0];
   const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', weekday: 'long', timeZone: 'America/Chicago' }).format(new Date());
 
+  if (showPOS && !review && canUsePOS) return <BoothRegister employee={bootstrap.user.id} onBack={()=>setShowPOS(false)} />;
   if (showInventory) return (
     <View style={styles.page}>
       <Pressable accessibilityRole="button" onPress={()=>setShowInventory(false)} style={{flexDirection:'row',alignItems:'center',gap:10,marginBottom:30}}><ArrowLeft color={colors.text} size={22}/><Text style={styles.appTitle}>Back to Home</Text></Pressable>
@@ -160,7 +162,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
               key={item.key}
               accessibilityRole="button"
               accessibilityLabel={'Open ' + item.title}
-              onPress={() => {if(item.externalUrl){setPosError(false);void Linking.openURL(item.externalUrl).catch(()=>setPosError(true));}else if(item.development)setShowInventory(true);else onNavigate(item.tab,item.section);}}
+              onPress={() => {if(item.externalUrl){setShowPOS(true);}else if(item.development)setShowInventory(true);else onNavigate(item.tab,item.section);}}
               style={({ pressed }) => [styles.appCard, { borderColor: item.accent + '44' }, pressed && styles.pressed]}
             >
               <View style={[styles.appIcon, { backgroundColor: item.accent + '1A' }]}><Icon color={item.accent} size={27} /></View>
@@ -170,7 +172,6 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
           );
         })}
       </View>
-      {posError?<Text style={styles.empty}>Unable to open Black Label Hub POS. Please try again.</Text>:null}
       {available.length === 0 ? <Text style={styles.empty}>{catalogApps === null ? 'Loading your applications…' : 'No applications are assigned to this account. Contact your Hub administrator.'}</Text> : null}
       <Text style={styles.footer}>{catalogError ? 'Application permissions could not be refreshed. Showing last verified permissions.' : 'Application access is managed by Black Label Hub.'}</Text>
     </ScrollView>
