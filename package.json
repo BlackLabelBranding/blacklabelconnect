@@ -31,7 +31,8 @@
     "react-native": "0.86.3",
     "react-native-svg": "15.15.4",
     "react-native-url-polyfill": "4.0.0",
-    "react-native-web": "~0.21.0"
+    "react-native-web": "~0.21.0",
+    "@stripe/stripe-terminal-react-native": "6.0.0"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

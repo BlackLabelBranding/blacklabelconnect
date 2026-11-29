@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Linking,Pressable,ScrollView,Text,View} from 'react-native';
+import TerminalSandbox from './TerminalSandbox';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useBackend} from '../lib/BackendContext';
 import MerchCart,{type BoothProduct,type CartLine} from './MerchCart';
@@ -72,6 +73,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  <Button label="Choose another booth" run={()=>setBooth(null)} disabled={busy}/>
  {products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView contentContainerStyle={{gap:10}}>
+ {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
  <Button label="Quick Charge · Hub POS" run={()=>void Linking.openURL('https://blacklabelhub.com/financial/pos').catch(()=>setMessage('Unable to open Hub POS.'))}/>
  <Text style={{color:colors.text,fontWeight:'700'}}>Merch Booth</Text>
  {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setBooth(b);}}/>)}
