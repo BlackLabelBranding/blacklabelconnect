@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import {useBackend} from '../lib/BackendContext';
 import {colors} from '../theme';
 
-type Props = {employee: string; onBack: () => void};
+type Props = {employee: string; navigation: (locked:boolean) => React.ReactNode};
 type Attempt = {secret: string; id: string; cents: number};
 const money = (cents: number) => '$' + (cents / 100).toFixed(2);
 function Action({title, disabled, run}: {title: string; disabled?: boolean; run: () => void}) {
@@ -14,7 +14,7 @@ function Action({title, disabled, run}: {title: string; disabled?: boolean; run:
     <Text style={{color: colors.text, fontWeight: '700'}}>{title}</Text>
   </Pressable>;
 }
-function Payment({employee, onBack}: Props) {
+function Payment({employee, navigation}: Props) {
   const {client} = useBackend();
   const stripe = useStripe();
   const {handleURLCallback} = stripe;
@@ -92,10 +92,9 @@ function Payment({employee, onBack}: Props) {
     finally { lock.current=false; setBusy(false); }
   }
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:14,backgroundColor:colors.canvas,flexGrow:1}}>
-    <Action title="Back to POS" disabled={busy} run={onBack}/>
-    <Text style={{color:colors.text,fontSize:24,fontWeight:'800'}}>Quick Charge</Text>
+    {navigation(busy)}
     <Text style={{color:colors.soft}}>Amount in USD</Text>
-    <TextInput accessibilityLabel="Amount in dollars" value={amount} editable={ready && !busy && !attempt} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={colors.muted} style={{fontSize:32,color:colors.text}}/>
+    <TextInput accessibilityLabel="Amount in dollars" value={amount} editable={ready && !busy && !attempt} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={colors.muted} style={{fontSize:48,fontWeight:"800",color:colors.text,backgroundColor:colors.surfaceRaised,borderRadius:16,padding:18}}/>
     <Action title={busy?'Checking payment…':attempt?'Continue checkout':'Enter card details'} disabled={!client || !ready || busy || !amount} run={()=>void pay()}/>
     {!!notice && <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}
   </ScrollView>;

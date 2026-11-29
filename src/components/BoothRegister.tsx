@@ -14,7 +14,7 @@ function Button({label,run,disabled=false}:{label:string;run:()=>void;disabled?:
 }
 export default function BoothRegister({employee,onBack}:{employee:string;onBack:()=>void}){
  const {client}=useBackend();
- const [quick,setQuick]=useState(false);
+ const [quick,setQuick]=useState(true);
  const [booths,setBooths]=useState<Booth[]>([]),[booth,setBooth]=useState<Booth|null>(null),[products,setProducts]=useState<BoothProduct[]>([]);
  const [order,setOrder]=useState<Order|null>(null),[pending,setPending]=useState(false),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  const [message,setMessage]=useState(''),[revision,refresh]=useState(0);
@@ -24,7 +24,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
    async function load(){
     try{
      const saved=await AsyncStorage.getItem(key);
-     if(active && saved){setOrder(JSON.parse(saved) as Order);setPending(true);}
+     if(active && saved){setQuick(false);setOrder(JSON.parse(saved) as Order);setPending(true);}
      if(!client)throw Error('Sign in to use POS.');
      const r=await client.rpc('pos_event_booths');if(r.error)throw r.error;
      if(active){setBooths(r.data as Booth[]);setReady(true);}
@@ -65,10 +65,18 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
   }catch{setMessage('Sale unconfirmed. Retry this order to check its status.');}
   finally{lock.current=false;setBusy(false);}
  }
- if(quick)return <QuickCharge employee={employee} onBack={()=>setQuick(false)}/>;
- return <View style={{flex:1,padding:16,gap:10,backgroundColor:colors.canvas}}>
- <Button label="Back to Home" run={onBack} disabled={busy}/>
- <Text style={{color:colors.text,fontSize:24,fontWeight:'800'}}>{booth?booth.entity+' · '+booth.event:'Point of sale'}</Text>
+ const navigation=(locked:boolean)=><View style={{gap:8}}>
+  <Pressable accessibilityRole="button" disabled={locked} onPress={onBack} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:colors.soft}}>‹ Home</Text></Pressable>
+  <Text style={{color:colors.text,fontSize:28,fontWeight:'800'}}>Point of sale</Text>
+  <View style={{flexDirection:'row',gap:6}}>{['Quick Charge','Merch Booth'].map((label,index)=>{
+   const selected=quick===(index===0);
+   return <Pressable key={label} accessibilityRole="tab" accessibilityState={{selected,disabled:locked}} disabled={locked} onPress={()=>setQuick(index===0)} style={{flex:1,minHeight:52,alignItems:'center',justifyContent:'center',borderRadius:14,backgroundColor:selected?colors.amber:colors.surfaceRaised}}><Text style={{fontWeight:'800',color:selected?'#14110B':colors.text}}>{label}</Text></Pressable>;
+  })}</View>
+ </View>;
+ if(quick)return <QuickCharge employee={employee} navigation={navigation}/>;
+ return <View style={{flex:1,padding:16,gap:12,backgroundColor:colors.canvas}}>
+ {navigation(busy || !!order)}
+ {booth && <Text style={{color:colors.text,fontSize:20,fontWeight:'700'}}>{booth.entity} · {booth.event}</Text>}
  {!!message && <Text accessibilityLiveRegion="polite" style={{color:colors.amber}}>{message}</Text>}
  {order?<><Text style={{fontSize:24,color:colors.text}}>Cash total · ${(order.total/100).toFixed(2)}</Text>
  <Button label={pending?'Retry / verify cash sale':'Confirm cash received'} run={()=>void confirm()} disabled={busy}/>
@@ -77,9 +85,9 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  {products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView contentContainerStyle={{gap:10}}>
  {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
- <Button label="Quick Charge" disabled={!ready} run={()=>setQuick(true)}/>
- <Text style={{color:colors.text,fontWeight:'700'}}>Merch Booth</Text>
+ 
+ <Text style={{color:colors.text,fontWeight:'700'}}>Choose your show</Text>
  {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setBooth(b);}}/>)}
- {ready && !booths.length && <Text style={{color:colors.soft}}>No booths available for your account.</Text>}
+ {ready && !booths.length && <Text style={{color:colors.soft}}>No booths available. Ask your manager to check Booth setup and your assignment in Hub.</Text>}
  </ScrollView>}</View>;
 }

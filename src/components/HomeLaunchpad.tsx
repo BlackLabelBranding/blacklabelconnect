@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, CheckSquare2, Clock3, Inbox, RefreshCw, ContactRound, UserRound, ChevronRight, Package, ArrowLeft, CreditCard } from 'lucide-react-native';
+import { CalendarDays, CheckSquare2, Clock3, Inbox, RefreshCw, ContactRound, UserRound, ChevronRight, Package, CreditCard } from 'lucide-react-native';
 import type { MobileBootstrap, TabKey } from '../contracts/bootstrap';
 import { useBackend } from '../lib/BackendContext';
+import Inventory from './Inventory';
 import BoothRegister from './BoothRegister';
 import { colors } from '../theme';
 
 type ClockStatus = 'loading' | 'in' | 'out' | 'unknown';
 type WorkTask = { id: number; status: string | null; title: string; due_date: string | null };
 type WorkResponse = { tasks?: WorkTask[] };
-type AppCard = { key: string; title: string; caption: string; accent: string; tab: TabKey; icon: typeof Inbox; section?: 'clock' | 'directory'; development?: boolean; register?: boolean };
+type AppCard = { key: string; title: string; caption: string; accent: string; tab: TabKey; icon: typeof Inbox; section?: 'clock' | 'directory'; inventory?: boolean; register?: boolean };
 type CatalogApp = { app_key: string; title: string; description: string; accent: string; destination: string };
 
 const OPEN = new Set(['complete', 'completed', 'done', 'cancelled', 'canceled']);
@@ -87,24 +88,14 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
   };
   const available = (catalogApps || []).map(cardFor).filter((item): item is AppCard => item !== null);
   if (bootstrap.navigation.more) available.push({key:'my-account',title:'My Account',caption:'Employee profile',accent:'#A99CFF',tab:'more',icon:UserRound});
-  if (bootstrap.navigation.home && !available.some(item=>item.key==='inventory')) available.push({key:'inventory',title:'Inventory',caption:'In development',accent:'#40D6B8',tab:'home',icon:Package,development:true});
+  if (!review && bootstrap.navigation.home && !available.some(item=>item.key==='inventory')) available.push({key:'inventory',title:'Inventory',caption:'Stock by location',accent:'#40D6B8',tab:'home',icon:Package,inventory:true});
   const canViewWork = available.some(item => item.key === 'work');
   const openTasks = tasks.filter((task) => !OPEN.has((task.status || '').toLowerCase()));
   const nextTask = openTasks[0];
   const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', weekday: 'long', timeZone: 'America/Chicago' }).format(new Date());
 
   if (showPOS && !review && canUsePOS) return <BoothRegister employee={bootstrap.user.id} onBack={()=>setShowPOS(false)} />;
-  if (showInventory) return (
-    <View style={styles.page}>
-      <Pressable accessibilityRole="button" onPress={()=>setShowInventory(false)} style={{flexDirection:'row',alignItems:'center',gap:10,marginBottom:30}}><ArrowLeft color={colors.text} size={22}/><Text style={styles.appTitle}>Back to Home</Text></Pressable>
-      <View style={{alignItems:'center',padding:24,gap:16}}>
-        <View style={[styles.appIcon,{backgroundColor:'#40D6B81A'}]}><Package color="#40D6B8" size={28}/></View>
-        <Text style={styles.heading}>Black Label Inventory</Text>
-        <Text style={{color:'#40D6B8',fontWeight:'800',fontSize:13}}>IN DEVELOPMENT</Text>
-        <Text style={{color:colors.muted,textAlign:'center',lineHeight:21}}>Our merchandise inventory system is being developed. Product and stock management will be available here when it is ready.</Text>
-      </View>
-    </View>
-  );
+  if (showInventory && !review) return <Inventory onBack={()=>setShowInventory(false)} />;
   return (
     <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
@@ -162,7 +153,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
               key={item.key}
               accessibilityRole="button"
               accessibilityLabel={'Open ' + item.title}
-              onPress={() => {if(item.register){setShowPOS(true);}else if(item.development)setShowInventory(true);else onNavigate(item.tab,item.section);}}
+              onPress={() => {if(item.register){setShowPOS(true);}else if(item.inventory)setShowInventory(true);else onNavigate(item.tab,item.section);}}
               style={({ pressed }) => [styles.appCard, { borderColor: item.accent + '44' }, pressed && styles.pressed]}
             >
               <View style={[styles.appIcon, { backgroundColor: item.accent + '1A' }]}><Icon color={item.accent} size={27} /></View>
