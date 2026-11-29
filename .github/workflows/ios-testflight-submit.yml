@@ -1,13 +1,16 @@
 name: Connect iOS Submit to TestFlight
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ios-testflight-submit.yml']
   workflow_dispatch:
     inputs:
       build_id:
-        description: "Exact Expo iOS production build UUID (defaults to Build 4)"
+        description: "Exact Expo iOS production build UUID (defaults to Build 6)"
         required: true
         type: string
-        default: "4b7d19ed-e716-4115-82f4-92c369450542"
+        default: "ccf9d449-78ab-423c-9afe-bf7cb17e351e"
 
 permissions:
   contents: read
@@ -19,12 +22,12 @@ concurrency:
 jobs:
   submit:
     name: Upload existing iOS build to App Store Connect
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Submit Connect build 6 to TestFlight'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      BUILD_ID: ${{ inputs.build_id }}
+      BUILD_ID: ${{ inputs.build_id || 'ccf9d449-78ab-423c-9afe-bf7cb17e351e' }}
       CI: "1"
     steps:
       - uses: actions/checkout@v4
