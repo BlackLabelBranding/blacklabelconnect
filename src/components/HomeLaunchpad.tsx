@@ -9,7 +9,7 @@ import { colors } from '../theme';
 type ClockStatus = 'loading' | 'in' | 'out' | 'unknown';
 type WorkTask = { id: number; status: string | null; title: string; due_date: string | null };
 type WorkResponse = { tasks?: WorkTask[] };
-type AppCard = { key: string; title: string; caption: string; accent: string; tab: TabKey; icon: typeof Inbox; section?: 'clock' | 'directory'; development?: boolean; externalUrl?: string };
+type AppCard = { key: string; title: string; caption: string; accent: string; tab: TabKey; icon: typeof Inbox; section?: 'clock' | 'directory'; development?: boolean; register?: boolean };
 type CatalogApp = { app_key: string; title: string; description: string; accent: string; destination: string };
 
 const OPEN = new Set(['complete', 'completed', 'done', 'cancelled', 'canceled']);
@@ -80,7 +80,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
       'time-clock': { tab: 'more', icon: Clock3, section: 'clock' },
       directory: { tab: 'inbox', icon: ContactRound, section: 'directory' },
     };
-    if(app.destination==='pos') return !review&&canUsePOS?{key:app.app_key,title:'POS',caption:'Point of sale',accent:'#E3B54F',tab:'home',icon:CreditCard,externalUrl:'https://blacklabelhub.com/financial/pos'}:null;
+    if(app.destination==='pos') return !review&&canUsePOS?{key:app.app_key,title:'POS',caption:'Point of sale',accent:'#E3B54F',tab:'home',icon:CreditCard,register:true}:null;
     const route = routes[app.destination];
     if (!route || !bootstrap.navigation[route.tab]) return null;
     return { key: app.app_key, title: app.title, caption: ({work:'Tasks & projects',inbox:'Communications',calendar:'Your schedule','time-clock':'Punches & shifts',directory:'Team & clients'} as Record<string,string>)[app.destination] ?? app.description, accent: /^#[0-9a-f]{6}$/i.test(app.accent) ? app.accent : '#E8B83F', tab: route.tab, icon: route.icon, section: route.section };
@@ -162,7 +162,7 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
               key={item.key}
               accessibilityRole="button"
               accessibilityLabel={'Open ' + item.title}
-              onPress={() => {if(item.externalUrl){setShowPOS(true);}else if(item.development)setShowInventory(true);else onNavigate(item.tab,item.section);}}
+              onPress={() => {if(item.register){setShowPOS(true);}else if(item.development)setShowInventory(true);else onNavigate(item.tab,item.section);}}
               style={({ pressed }) => [styles.appCard, { borderColor: item.accent + '44' }, pressed && styles.pressed]}
             >
               <View style={[styles.appIcon, { backgroundColor: item.accent + '1A' }]}><Icon color={item.accent} size={27} /></View>
