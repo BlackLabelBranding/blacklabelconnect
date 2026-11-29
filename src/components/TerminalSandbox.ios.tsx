@@ -22,6 +22,7 @@ function Checkout({request,location,newOrder}:{request:Request;location:React.Re
  }
  async function connect(){
   const reader=terminal.discoveredReaders[0];if(!reader)throw Error('Discover a reader first.');
+  if(!location.current){const setup=await request({action:'token'});if(!setup.location)throw Error('Terminal location unavailable.');location.current=setup.location;}
   const r=await terminal.connectReader({reader,discoveryMethod:'tapToPay',locationId:location.current,merchantDisplayName:'Black Label'});
   if(r.error)throw Error(r.error.message);setMessage('Test reader connected.');
  }
@@ -57,6 +58,6 @@ export default function TerminalSandbox(){
   return r.data as TerminalResult;
  }
  async function newOrder(){if(!client)throw Error('Sign in required.');const r=await client.rpc('pos_new_order_id');if(r.error)throw Error(r.error.message);return r.data as string;}
- return <StripeTerminalProvider tokenProvider={async()=>{const r=await request({action:'token'});if(!r.secret||!r.location)throw Error('Terminal setup required.');location.current=r.location;return r.secret;}}>
+ return <StripeTerminalProvider localeConfig={{type:"cardLanguagePreferenceIfAvailable"}} tokenProvider={async()=>{const r=await request({action:'token'});if(!r.secret||!r.location)throw Error('Terminal setup required.');location.current=r.location;return r.secret;}}>
  <Checkout request={request} location={location} newOrder={newOrder}/></StripeTerminalProvider>;
 }
