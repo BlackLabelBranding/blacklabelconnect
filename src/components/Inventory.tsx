@@ -91,7 +91,7 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
     <Text style={{...title,fontSize:26}}>{entity?.name??'Inventory'}</Text>
     {notice?<Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>{notice}</Text>:entity?
     <><TextInput accessibilityLabel="Search variants" value={query} onChangeText={setQuery} placeholder="Search product, SKU, size or color" placeholderTextColor={colors.muted} style={{...card,color:colors.text}}/>
-    <FlatList data={groupProducts(stock?.items??[],query)} keyExtractor={g=>g.key} ListEmptyComponent={<Text style={{color:colors.soft}}>{query?'No matching products.':'No products recorded.'}</Text>} renderItem={({item})=><ProductCard group={item} locations={stock?.locations??[]}/>}/></>::
+    <FlatList data={groupProducts(stock?.items??[],query)} keyExtractor={g=>g.key} ListEmptyComponent={<Text style={{color:colors.soft}}>{query?'No matching products.':'No products recorded.'}</Text>} renderItem={({item})=><ProductCard group={item} locations={stock?.locations??[]}/>}/></>:
     <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:20}} onLayout={e=>setGridWidth(e.nativeEvent.layout.width)}>
       {entities.length===0?<Text style={{color:colors.soft}}>No inventory entities available.</Text>:<>
         <Text style={styles.hint}>Choose a brand to view its inventory.</Text>
