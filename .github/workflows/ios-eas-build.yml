@@ -1,6 +1,8 @@
 name: Connect iOS Build
 
 on:
+  push:
+    branches: [build/native-inventory-88]
   workflow_dispatch:
     inputs:
       profile:
@@ -21,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    name: EAS iOS (${{ inputs.profile }})
+    name: EAS iOS (${{ inputs.profile || 'production' }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -60,4 +62,4 @@ jobs:
 
       - name: Submit build to EAS
         run: |
-          eas build --platform ios --profile "${{ inputs.profile }}" --non-interactive --no-wait
+          eas build --platform ios --profile "${{ inputs.profile || 'production' }}" --non-interactive ${{ github.event_name == 'push' && '--auto-submit --wait' || '--no-wait' }}
