@@ -68,7 +68,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  {!!message && <Text accessibilityLiveRegion="polite" style={{color:colors.amber}}>{message}</Text>}
  {order?<><Text style={{fontSize:24,color:colors.text}}>Cash total · ${(order.total/100).toFixed(2)}</Text>
  <Button label={pending?'Retry / verify cash sale':'Confirm cash received'} run={()=>void confirm()} disabled={busy}/>
- {!pending && <Button label="Back to cart" run={()=>setOrder(null)} disabled={busy}/>}</>:booth?<>
+ {!pending && <Button label="Cancel checkout" run={()=>setOrder(null)} disabled={busy}/>}</>:booth?<>
  <Button label="Choose another booth" run={()=>setBooth(null)} disabled={busy}/>
  {products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView contentContainerStyle={{gap:10}}>
