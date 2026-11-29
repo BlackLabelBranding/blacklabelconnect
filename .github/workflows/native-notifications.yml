@@ -4,6 +4,7 @@ on:
     paths:
       - 'package.json'
       - 'app.json'
+      - 'app.config.js'
       - 'eas.json'
       - 'src/EmployeeNotificationOptIn.tsx'
       - '.github/workflows/native-notifications.yml'
@@ -28,4 +29,15 @@ jobs:
         run: npx expo config --type public --json > /tmp/connect-expo-config.json
       - name: Verify notification plugin and platform identifiers
         run: |
-          node -e "const a=require('./app.json').expo; if(!a.plugins?.includes('expo-notifications')||!a.ios?.bundleIdentifier||!a.android?.package)process.exit(1)"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const config = JSON.parse(readFileSync('/tmp/connect-expo-config.json', 'utf8'));
+          const plugin = config.plugins?.find(entry =>
+            entry === 'expo-notifications' ||
+            (Array.isArray(entry) && entry[0] === 'expo-notifications')
+          );
+          assert.ok(plugin, 'Missing expo-notifications plugin');
+          assert.equal(config.ios?.bundleIdentifier, 'com.blacklabelbranding.connect');
+          assert.equal(config.android?.package, 'com.blacklabelbranding.connect');
+          NODE
