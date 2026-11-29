@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Linking,Pressable,ScrollView,Text,View} from 'react-native';
+import {Pressable,ScrollView,Text,View} from 'react-native';
+import QuickCharge from './QuickCharge';
 import TerminalSandbox from './TerminalSandbox';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {useBackend} from '../lib/BackendContext';
@@ -13,6 +14,7 @@ function Button({label,run,disabled=false}:{label:string;run:()=>void;disabled?:
 }
 export default function BoothRegister({employee,onBack}:{employee:string;onBack:()=>void}){
  const {client}=useBackend();
+ const [quick,setQuick]=useState(false);
  const [booths,setBooths]=useState<Booth[]>([]),[booth,setBooth]=useState<Booth|null>(null),[products,setProducts]=useState<BoothProduct[]>([]);
  const [order,setOrder]=useState<Order|null>(null),[pending,setPending]=useState(false),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  const [message,setMessage]=useState(''),[revision,refresh]=useState(0);
@@ -63,6 +65,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
   }catch{setMessage('Sale unconfirmed. Retry this order to check its status.');}
   finally{lock.current=false;setBusy(false);}
  }
+ if(quick)return <QuickCharge employee={employee} onBack={()=>setQuick(false)}/>;
  return <View style={{flex:1,padding:16,gap:10,backgroundColor:colors.canvas}}>
  <Button label="Back to Home" run={onBack} disabled={busy}/>
  <Text style={{color:colors.text,fontSize:24,fontWeight:'800'}}>{booth?booth.entity+' · '+booth.event:'Point of sale'}</Text>
@@ -74,7 +77,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  {products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView contentContainerStyle={{gap:10}}>
  {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
- <Button label="Quick Charge · Hub POS" run={()=>void Linking.openURL('https://blacklabelhub.com/financial/pos').catch(()=>setMessage('Unable to open Hub POS.'))}/>
+ <Button label="Quick Charge" disabled={!ready} run={()=>setQuick(true)}/>
  <Text style={{color:colors.text,fontWeight:'700'}}>Merch Booth</Text>
  {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setBooth(b);}}/>)}
  {ready && !booths.length && <Text style={{color:colors.soft}}>No booths available for your account.</Text>}
