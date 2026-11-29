@@ -13,6 +13,12 @@
     },
     "production": {
       "autoIncrement": true
+    },
+    "terminal-sandbox": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_TERMINAL_SANDBOX": "1"
+      }
     }
   },
   "submit": {
