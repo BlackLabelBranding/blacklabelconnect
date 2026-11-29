@@ -15,7 +15,7 @@
       "autoIncrement": true
     },
     "terminal-sandbox": {
-      "extends": "preview",
+      "extends": "production",
       "env": {
         "EXPO_PUBLIC_TERMINAL_SANDBOX": "1"
       }
