@@ -22,9 +22,10 @@ export default function MerchCart({products,onReview}:Props) {
   }
   return <ScrollView contentContainerStyle={s.body}>
     <View style={s.grid}>{products.map(p=>{
+      const single=p.variants.length===1?p.variants[0]:undefined;
       const prices=p.variants.map(v=>v.priceCents);
       return <Pressable key={p.id} accessibilityRole="button" style={s.card} disabled={!prices.length} onPress={()=>{
-        if(p.variants.length===1 && !p.variants[0].size) change(p.variants[0].id,1); else setSelected(p.id);
+        if(single && !single.size) change(single.id,1); else setSelected(p.id);
       }}>
         {p.photoUrl && <Image source={{uri:p.photoUrl}} style={s.photo} resizeMode="contain"/>}
         <Text style={s.title}>{[p.name,p.color].filter(Boolean).join(' · ')}</Text>
