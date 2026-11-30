@@ -16,6 +16,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  const {client}=useBackend();
  const [quick,setQuick]=useState(true);
  const [booths,setBooths]=useState<Booth[]>([]),[booth,setBooth]=useState<Booth|null>(null),[products,setProducts]=useState<BoothProduct[]>([]);
+ const [catalogState,setCatalogState]=useState<'loading'|'ready'|'error'>('loading');
  const [order,setOrder]=useState<Order|null>(null),[pending,setPending]=useState(false),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  const [message,setMessage]=useState(''),[revision,refresh]=useState(0);
  const lock=useRef(false);
@@ -35,7 +36,16 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  useEffect(()=>{let active=true;
    if(!booth || !client)return;
    setProducts([]);
-   void client.rpc('pos_booth_catalog',{p_booth:booth.id}).then(r=>{if(!active)return;if(r.error)setMessage(r.error.message);else setProducts(r.data as BoothProduct[]);});
+   setCatalogState('loading');
+   async function loadCatalog(){
+    if(!client || !booth)return;
+    try{
+     const result=await client.rpc('pos_booth_catalog',{p_booth:booth.id});
+     if(result.error || !Array.isArray(result.data))throw Error();
+     if(active){setProducts(result.data as BoothProduct[]);setCatalogState('ready');}
+    }catch{if(active)setCatalogState('error');}
+   }
+   void loadCatalog();
    return()=>{active=false;};
  },[client,booth,revision]);
  async function review(lines:CartLine[]){
@@ -82,12 +92,14 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  <Button label={pending?'Retry / verify cash sale':'Confirm cash received'} run={()=>void confirm()} disabled={busy}/>
  {!pending && <Button label="Cancel checkout" run={()=>setOrder(null)} disabled={busy}/>}</>:booth?<>
  <Button label="Choose another booth" run={()=>setBooth(null)} disabled={busy}/>
- {products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
+ {catalogState==='loading'?<Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>Loading booth stock…</Text>:
+ catalogState==='error'?<><Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>Couldn’t load stock for this booth.</Text><Button label="Retry stock lookup" run={()=>refresh(n=>n+1)}/></>:
+ products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView contentContainerStyle={{gap:10}}>
  {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
  
  <Text style={{color:colors.text,fontWeight:'700'}}>Choose your show</Text>
- {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setBooth(b);}}/>)}
+ {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setCatalogState('loading');setBooth(b);}}/>)}
  {ready && !booths.length && <Text style={{color:colors.soft}}>No booths available. Ask your manager to check Booth setup and your assignment in Hub.</Text>}
  </ScrollView>}</View>;
 }
