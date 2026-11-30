@@ -3,6 +3,7 @@ import {FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, Vie
 import {ChevronRight, ChevronDown, Image as ImageIcon} from 'lucide-react-native';
 import {useBackend} from '../lib/BackendContext';
 import {colors} from '../theme';
+import InventoryOperations from './InventoryOperations';
 import {recordedQuantity,summarizeRecordedStock,matchesCatalogQuery} from '../inventoryStock';
 
 const entityLogos: Record<string, string> = {
@@ -76,6 +77,8 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
   const [entities,setEntities] = useState<Entity[]>([]);
   const [entity,setEntity] = useState<Entity|null>(null);
   const [stock,setStock] = useState<Stock|null>(null);
+  const [showCatalog,setShowCatalog]=useState(false);
+  const [savedNotice,setSavedNotice]=useState('');
   const [query,setQuery] = useState('');
   const [location,setLocation] = useState('');
   const [stockFilter,setStockFilter] = useState<'all'|'available'|'uncounted'|'zero'>('all');
@@ -103,18 +106,20 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
   const card={backgroundColor:colors.surfaceRaised,padding:16,borderRadius:14,marginBottom:8};
   const title={color:colors.text,fontSize:18,fontWeight:'700' as const};
   return <View style={{flex:1,padding:16,gap:10}}>
-    <View style={{flexDirection:'row',justifyContent:'space-between'}}>{button(entity?'‹ Entities':'‹ Home',()=>{if(entity){setStock(null);setQuery('');setLocation('');setStockFilter('all');setEntity(null);}else onBack();})}{button('Refresh',()=>refresh(n=>n+1))}</View>
+    <View style={{flexDirection:'row',justifyContent:'space-between'}}>{button(entity?(showCatalog?'‹ Actions':'‹ Entities'):'‹ Home',()=>{if(entity){if(showCatalog){setShowCatalog(false);}else{setStock(null);setQuery('');setLocation('');setStockFilter('all');setEntity(null);setSavedNotice('');}}else onBack();})}{button('Refresh',()=>refresh(n=>n+1))}</View>
     <Text style={{...title,fontSize:26}}>{entity?.name??'Inventory'}</Text>
+    {!!savedNotice&&<Text style={{color:colors.green}} accessibilityLiveRegion="polite">{savedNotice}</Text>}
     {notice?<Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>{notice}</Text>:entity?
+    !showCatalog&&stock?<InventoryOperations key={entity.id} entity={entity.id} stock={stock} onCatalog={()=>setShowCatalog(true)} onSaved={message=>{setSavedNotice(message);refresh(n=>n+1);}}/>:
     <><TextInput accessibilityLabel="Search variants" value={query} onChangeText={setQuery} placeholder="Search product, SKU, size or color" placeholderTextColor={colors.muted} style={{...card,color:colors.text}}/>
     <View style={styles.stockSummary}><View style={{flex:1}}><Text style={styles.photoNote}>Recorded units</Text><Text style={styles.statValue}>{summary.units}</Text></View><View style={{flex:1}}><Text style={styles.photoNote}>Uncounted variants</Text><Text style={styles.statValue}>{summary.uncounted}</Text></View></View>
-    <View style={{gap:6}}><Text style={styles.photoNote}>Stock location</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{[{id:'',name:'All locations'},...(stock?.locations??[])].map(l=><Pressable key={l.id||'all'} accessibilityRole="button" accessibilityState={{selected:actualLocation===l.id}} style={[styles.filterChip,actualLocation===l.id&&styles.activeFilter]} onPress={()=>setLocation(l.id)}><Text style={{color:actualLocation===l.id?'#14110B':colors.text,fontWeight:'700'}}>{l.name}</Text></Pressable>)}</ScrollView></View>
+    <View style={{gap:6}}><Text style={styles.photoNote}>Stock location</Text><ScrollView horizontal style={{flexGrow:0}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{[{id:'',name:'All locations'},...(stock?.locations??[])].map(l=><Pressable key={l.id||'all'} accessibilityRole="button" accessibilityState={{selected:actualLocation===l.id}} style={[styles.filterChip,actualLocation===l.id&&styles.activeFilter]} onPress={()=>setLocation(l.id)}><Text style={{color:actualLocation===l.id?'#14110B':colors.text,fontWeight:'700'}}>{l.name}</Text></Pressable>)}</ScrollView></View>
     <ScrollView horizontal style={{flexGrow:0}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{(['all','available','uncounted','zero'] as const).map((f,i)=><Pressable key={f} accessibilityRole="button" accessibilityState={{selected:stockFilter===f}} style={[styles.filterChip,stockFilter===f&&styles.activeFilter]} onPress={()=>setStockFilter(f)}><Text style={{color:stockFilter===f?'#14110B':colors.text,fontWeight:'700'}}>{['All products','In stock','Uncounted','Zero stock'][i]}</Text></Pressable>)}</ScrollView>
     <FlatList data={groups} keyExtractor={g=>g.key} ListEmptyComponent={<Text style={{color:colors.soft}}>{query||stockFilter!=='all'?'No matching products.':'No products recorded.'}</Text>} renderItem={({item})=><ProductCard group={item} locations={stock?.locations??[]} location={actualLocation}/>}/></>:
     <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:20}} onLayout={e=>setGridWidth(e.nativeEvent.layout.width)}>
       {entities.length===0?<Text style={{color:colors.soft}}>No inventory entities available.</Text>:<>
         <Text style={styles.hint}>Choose a brand to view its inventory.</Text>
-        <View style={styles.entityGrid}>{gridWidth>0&&entities.map(item=><EntityCard key={item.id} item={item} width={cardWidth} onPress={()=>setEntity(item)}/>)}</View>
+        <View style={styles.entityGrid}>{gridWidth>0&&entities.map(item=><EntityCard key={item.id} item={item} width={cardWidth} onPress={()=>{setShowCatalog(false);setSavedNotice('');setEntity(item);}}/>)}</View>
       </>}
     </ScrollView>}
   </View>;
