@@ -106,15 +106,23 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
    // Persist the exact request before sending it; retries reuse the same ledger ID.
    await AsyncStorage.setItem(storageKey,JSON.stringify(receipt));setPending(true);
    const r=receipt.type==='move'?await client.rpc('inventory_entity_move',{p_entity:receipt.entity,p_kind:receipt.kind,p_request:receipt.id,p_item:receipt.item,p_location:receipt.location,p_quantity:receipt.quantity,p_reason:receipt.reason}):await client.rpc('inventory_pack_show',{p_id:receipt.id,p_entity:receipt.entity,p_booth:receipt.booth,p_source:receipt.source,p_lines:receipt.lines});
-   if(r.error)throw r.error;
+   if(r.error){
+    // Only unlock a first attempt after an explicit database rejection. A retry
+    // may follow a previously committed request, so retain its reference.
+    if(!pending && ['P0001','42501','23514','23503','22P02','22003'].includes(r.error.code)){
+      await AsyncStorage.removeItem(storageKey);setPending(false);setReceipt(null);
+    }
+    throw r.error;
+   }
    if(r.data!==receipt.id)throw Error('Unexpected receipt; confirm the ledger in Hub.');
    await AsyncStorage.removeItem(storageKey);
    setReceipt(null);setPending(false);choose('menu');onSaved('Inventory movement recorded successfully.');
-  }catch(e){setMessage(errorMessage(e)+' If the result is uncertain, retry the same saved request; do not create a duplicate.');}
+  }catch(e){setMessage(errorMessage(e)+' If a request remains pending, retry it or ask an administrator to verify its reference in Hub.');}
   finally{lock.current=false;setBusy(false);}
  }
  if(receipt)return <ScrollView contentContainerStyle={s.body}><Text style={s.heading}>{pending?'Pending inventory request':'Review inventory movement'}</Text>
   <Text style={s.label}>{receipt.label}</Text>
+  <Text selectable style={s.muted}>Request reference: {receipt.id}</Text>
   {receipt.type==='move'?<Text style={s.muted}>Reason: {receipt.reason}</Text>:receipt.lines.map(l=><View key={l.item} style={s.line}><Text style={[s.label,{flex:1}]}>{stock.items.find(i=>i.id===l.item)?.sku??l.item}</Text><Text style={s.label}>{l.quantity}</Text></View>)}
   <Text style={s.muted}>{pending?'Retry checks the same request. It does not create another movement.':'This records a real stock movement in Black Label Hub. Confirm only after checking quantities and locations.'}</Text>
   <Action label={busy?'Saving…':pending?'Retry / verify request':'Confirm movement'} onPress={()=>void confirm()} disabled={busy||!ready} primary/>
