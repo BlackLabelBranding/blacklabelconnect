@@ -15,7 +15,8 @@ type Deduction='consume'|'damage'|'missing'|'count_loss';
 type Line={item:string;quantity:number};
 type Move={type:'move';id:string;entity:string;kind:'receive'|Deduction;item:string;location:string;quantity:number;reason:string;label:string};
 type Pack={type:'pack';id:string;entity:string;booth:string;source:string;lines:Line[];label:string};
-type OperationRow={item:string;expected?:number|null;counted?:number;quantity?:number};
+type CountSnapshot=Record<string,{quantity:number|null;revision:number}>;
+type OperationRow={item:string;expected?:number|null;counted?:number;quantity?:number;revision?:number};
 type Operation={type:'operation';id:string;entity:string;kind:'count'|'transfer'|'closeout';source:string;destination:string|null;booth:string|null;reason:string;rows:OperationRow[];label:string};
 type Receipt=Move|Pack|Operation;
 const labelFor=(i:Item)=>[i.name,i.color,i.size].filter(Boolean).join(' · ');
@@ -52,6 +53,9 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
  const [kind,setKind]=useState<Deduction>('consume');
  const [destination,setDestination]=useState('');
  const [capabilities,setCapabilities]=useState(false);
+ const [snapshot,setSnapshot]=useState<{location:string;rows:CountSnapshot}|null>(null);
+ const [snapshotLoading,setSnapshotLoading]=useState(false);
+ const [snapshotRevision,reloadSnapshot]=useState(0);
  const [booths,setBooths]=useState<Booth[]>([]),[boothId,setBooth]=useState(''),[draft,setDraft]=useState<Record<string,string>>({});
  const [receipt,setReceipt]=useState<Receipt|null>(null),[pending,setPending]=useState(false);
  const [storageKey,setStorageKey]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -66,7 +70,7 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
     if(!active)return;
     if(raw){const saved=JSON.parse(raw) as Receipt;if(saved.entity!==entity||!saved.id||!['move','pack','operation'].includes(saved.type))throw Error('Pending receipt needs administrator review.');setReceipt(saved);setPending(true);}
     setStorageKey(key);setReady(true);
-    const cap=await client.rpc('inventory_operation_capabilities');if(active)setCapabilities(!cap.error&&cap.data?.version===1&&cap.data?.count===true&&cap.data?.transfer===true&&cap.data?.closeout===true);
+    const cap=await client.rpc('inventory_operation_capabilities');if(active)setCapabilities(!cap.error&&cap.data?.version===2&&cap.data?.count===true&&cap.data?.transfer===true&&cap.data?.closeout===true);
    }catch(e){if(active)setMessage(errorMessage(e));}
   }
   void init();return()=>{active=false;};
@@ -75,6 +79,19 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
   void client.rpc('inventory_pack_booths',{p_entity:entity}).then(r=>{if(!active)return;if(r.error)setMessage(r.error.message);else setBooths((r.data??[]) as Booth[]);}).catch(e=>{if(active)setMessage(errorMessage(e));});
   return()=>{active=false;};
  },[client,entity,mode]);
+ useEffect(()=>{let active=true;
+  setSnapshot(null);setSnapshotLoading(false);
+  if(!client||!capabilities||!location||(mode!=='count'&&mode!=='closeout'))return;
+  setSnapshotLoading(true);setDraft({});setMessage('');
+  void client.rpc('inventory_operation_snapshot',{p_entity:entity,p_location:location}).then(r=>{
+   if(!active)return;
+   if(r.error)throw r.error;
+   if(!r.data||typeof r.data!=='object'||Array.isArray(r.data))throw Error('Invalid inventory snapshot.');
+   setSnapshot({location,rows:r.data as CountSnapshot});
+  }).catch(e=>{if(active)setMessage(errorMessage(e));}).finally(()=>{if(active)setSnapshotLoading(false);});
+  return()=>{active=false;};
+ },[client,capabilities,entity,location,mode,snapshotRevision]);
+ const countSnapshot=snapshot?.location===location?snapshot.rows:null;
  const item=stock.items.find(i=>i.id===itemId);
  const booth=booths.find(b=>b.id===boothId);
  const current=item?recordedQuantity(item.balances,location):null;
@@ -83,10 +100,10 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
  const packLines=packable.filter(i=>(Number(draft[i.id]??'0'))>0).map(i=>({item:i.id,quantity:Number(draft[i.id])}));
  const packValid=packable.every(i=>{const v=draft[i.id]??'';return !v.trim()||(whole(v)&&Number(v)<=(recordedQuantity(i.balances,location)??0));});
  const total=packLines.reduce((n,l)=>n+l.quantity,0);
- const countedRows=stock.items.filter(i=>!!(draft[i.id]??'').trim()).map(i=>({item:i.id,expected:recordedQuantity(i.balances,location),counted:Number(draft[i.id])}));
- const countedValid=stock.items.every(i=>!(draft[i.id]??'').trim()||whole(draft[i.id]??''));
- const missingCloseout=stock.items.filter(i=>(recordedQuantity(i.balances,location)??0)>0&&!(draft[i.id]??'').trim()).length;
- function choose(next:Mode){setDestination('');setMode(next);setLocation('');setItem('');setQuery('');setQuantity('');setReason('');setBooth('');setDraft({});setMessage('');}
+ const countedRows=stock.items.filter(i=>!!(draft[i.id]??'').trim()&&!!countSnapshot?.[i.id]).map(i=>({item:i.id,expected:countSnapshot?.[i.id]?.quantity??null,revision:countSnapshot?.[i.id]?.revision,counted:Number(draft[i.id])}));
+ const countedValid=!!countSnapshot&&stock.items.every(i=>!!countSnapshot[i.id]&&(!(draft[i.id]??'').trim()||whole(draft[i.id]??'')));
+ const missingCloseout=Object.entries(countSnapshot??{}).filter(([id,v])=>(v.quantity??0)>0&&!(draft[id]??'').trim()).length;
+ function choose(next:Mode){setSnapshot(null);setDestination('');setMode(next);setLocation('');setItem('');setQuery('');setQuantity('');setReason('');setBooth('');setDraft({});setMessage('');}
  async function prepare(){
   if(!client||!ready||lock.current||receipt)return;
   lock.current=true;setBusy(true);setMessage('');
@@ -102,7 +119,7 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
     if(!reason.trim())throw Error('Enter a reason or reference.');
     if(mode!=='count'&&(!stock.locations.some(l=>l.id===destination)||destination===location))throw Error('Choose a different destination.');
     if(mode==='transfer'&&(!packValid||!packLines.length))throw Error('Enter valid transfer quantities.');
-    if(mode!=='transfer'&&(!countedValid||(!countedRows.length&&mode==='count')))throw Error('Enter actual whole counts.');
+    if(mode!=='transfer'&&(!countSnapshot||!countedValid||(!countedRows.length&&mode==='count')))throw Error('Enter actual whole counts.');
     if(mode==='closeout'&&(!booth||booth.location_id!==location||missingCloseout))throw Error('Count every variant with recorded stock.');
     next={type:'operation',entity,kind:mode,source:location,destination:mode==='count'?null:destination,booth:mode==='closeout'?boothId:null,reason:reason.trim(),rows:mode==='transfer'?packLines:countedRows,label:(mode==='count'?'Physical count':mode==='transfer'?'Transfer '+total+' units':'Close out '+booth?.event)+' · '+loc.name+(mode==='count'?'':' → '+stock.locations.find(l=>l.id===destination)?.name)};
    }else{
@@ -127,6 +144,7 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
     // may follow a previously committed request, so retain its reference.
     if(!pending && ['P0001','42501','23514','23503','22P02','22003'].includes(r.error.code)){
       await AsyncStorage.removeItem(storageKey);setPending(false);setReceipt(null);
+      if(receipt.type==='operation'&&receipt.kind!=='transfer'&&r.error.message.includes('Stock changed')){setSnapshot(null);setDraft({});reloadSnapshot(n=>n+1);}
     }
     throw r.error;
    }
@@ -158,10 +176,12 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
   {(mode==='count'||mode==='closeout')?!!location&&<>
    <Text style={s.muted}>{mode==='closeout'?'Stop sales before counting. Count every variant with recorded stock; enter any unexpected stock as well.':'Enter the actual number of units. Blank leaves a variant unchanged; zero records a verified zero.'}</Text>
    <TextInput value={query} onChangeText={setQuery} placeholder="Search product or SKU" placeholderTextColor={colors.muted} accessibilityLabel="Search count list" style={s.input}/>
-   {matching.map(i=><ItemRow key={i.id} item={i}><Text style={s.muted}>Recorded: {recordedQuantity(i.balances,location)??'Uncounted'}</Text><TextInput value={draft[i.id]??''} onChangeText={v=>setDraft(prev=>({...prev,[i.id]:v}))} keyboardType="number-pad" placeholder="Actual count" placeholderTextColor={colors.muted} accessibilityLabel={'Count '+i.sku} style={s.input}/></ItemRow>)}
+   {!countSnapshot&&<Text style={s.muted}>{snapshotLoading?'Loading verified stock snapshot…':'Snapshot unavailable. Reload before counting.'}</Text>}
+   <Action label="Reload snapshot and clear counts" disabled={snapshotLoading||busy} onPress={()=>{setSnapshot(null);setDraft({});reloadSnapshot(n=>n+1);}}/>
+   {countSnapshot&&matching.map(i=><ItemRow key={i.id} item={i}><Text style={s.muted}>Recorded: {countSnapshot[i.id]?.quantity??'Uncounted'}</Text><TextInput value={draft[i.id]??''} onChangeText={v=>setDraft(prev=>({...prev,[i.id]:v}))} keyboardType="number-pad" placeholder="Actual count" placeholderTextColor={colors.muted} accessibilityLabel={'Count '+i.sku} style={s.input}/></ItemRow>)}
    <Text style={s.muted}>{countedRows.length} variants counted{mode==='closeout'?' · '+missingCloseout+' required counts remaining':''}</Text>
    <TextInput value={reason} onChangeText={setReason} placeholder="Count / closeout reference" placeholderTextColor={colors.muted} style={s.input}/>
-   <Action label={mode==='count'?'Review physical count':'Review show closeout'} primary disabled={busy||!countedValid||!reason.trim()||(mode==='count'?!countedRows.length:!destination||!!missingCloseout)} onPress={()=>void prepare()}/>
+   <Action label={mode==='count'?'Review physical count':'Review show closeout'} primary disabled={busy||snapshotLoading||!countedValid||!reason.trim()||(mode==='count'?!countedRows.length:!destination||!!missingCloseout)} onPress={()=>void prepare()}/>
   </>:(mode==='pack'||mode==='transfer')?!!location&&(mode==='transfer'?!!destination:!!booth)&&<>
    <View style={s.line}><Text style={[s.label,{flex:1}]}>{total} units selected</Text><Action label={mode==='transfer'?'Transfer all':'Pack all'} onPress={()=>setDraft(Object.fromEntries(packable.map(i=>[i.id,String(recordedQuantity(i.balances,location)??0)])))}/><Action label="Clear" onPress={()=>setDraft({})}/></View>
    {!packable.length&&<Text style={s.muted}>No recorded stock at this source.</Text>}
