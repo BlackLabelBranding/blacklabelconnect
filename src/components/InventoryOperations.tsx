@@ -67,7 +67,7 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
   void init();return()=>{active=false;};
  },[client,entity]);
  useEffect(()=>{let active=true;if(mode!=='pack'||!client)return;
-  void client.rpc('inventory_pack_booths',{p_entity:entity}).then(r=>{if(!active)return;if(r.error)setMessage(r.error.message);else setBooths((r.data??[]) as Booth[]);}).catch(e=>{if(active)setMessage(errorMessage(e));});
+  void Promise.resolve(client.rpc('inventory_pack_booths',{p_entity:entity})).then(r=>{if(!active)return;if(r.error)setMessage(r.error.message);else setBooths((r.data??[]) as Booth[]);}).catch(e=>{if(active)setMessage(errorMessage(e));});
   return()=>{active=false;};
  },[client,entity,mode]);
  const item=stock.items.find(i=>i.id===itemId);
