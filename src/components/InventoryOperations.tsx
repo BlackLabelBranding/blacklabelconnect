@@ -75,6 +75,7 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
  const current=item?recordedQuantity(item.balances,location):null;
  const matching=stock.items.filter(i=>matchesCatalogQuery([i.name,i.sku,i.color,i.size],query));
  const packable=stock.items.filter(i=>(recordedQuantity(i.balances,location)??0)>0);
+ const visiblePackItems=packable.filter(i=>matchesCatalogQuery([i.name,i.sku,i.color,i.size],query));
  const packLines=packable.filter(i=>(Number(draft[i.id]??'0'))>0).map(i=>({item:i.id,quantity:Number(draft[i.id])}));
  const packValid=packable.every(i=>{const v=draft[i.id]??'';return !v.trim()||(whole(v)&&Number(v)<=(recordedQuantity(i.balances,location)??0));});
  const total=packLines.reduce((n,l)=>n+l.quantity,0);
@@ -137,11 +138,26 @@ export default function InventoryOperations({entity,stock,onCatalog,onSaved}:{en
   <Action label="‹ Inventory actions" onPress={()=>choose('menu')} disabled={busy}/>
   <Text style={s.heading}>{mode==='receive'?'Receive stock':mode==='subtract'?'Adjust / deduct stock':'Pack for show'}</Text>
   {mode==='pack'&&<Choices label="Destination event / booth" options={booths.map(b=>({id:b.id,name:b.event+' · '+b.location}))} value={boothId} onChange={id=>{setBooth(id);setLocation('');setDraft({});}}/>}
-  <Choices label={mode==='pack'?'Pack from':'Stock location'} options={stock.locations.filter(l=>mode!=='pack'||(!!booth&&l.id!==booth.location_id))} value={location} onChange={id=>{setLocation(id);setDraft({});}}/>
+  <Choices label={mode==='pack'?'Pack from':'Stock location'} options={stock.locations.filter(l=>mode!=='pack'||(!!booth&&l.id!==booth.location_id))} value={location} onChange={id=>{setLocation(id);setDraft({});if(mode==='pack')setQuery('');}}/>
   {mode==='pack'?!!location&&!!booth&&<>
-   <View style={s.line}><Text style={[s.label,{flex:1}]}>{total} units selected</Text><Action label="Pack all" onPress={()=>setDraft(Object.fromEntries(packable.map(i=>[i.id,String(recordedQuantity(i.balances,location)??0)])))}/><Action label="Clear" onPress={()=>setDraft({})}/></View>
+   <Text style={s.label}>{total} units selected across {packLines.length} variants</Text>
+   <View style={s.line}>
+    <Action label="Pack all stock" disabled={!packable.length} onPress={()=>setDraft(Object.fromEntries(packable.map(i=>[i.id,String(recordedQuantity(i.balances,location))])))}/>
+    <Action label="Clear all" onPress={()=>setDraft({})}/>
+   </View>
+   {packable.length>0&&<TextInput value={query} onChangeText={setQuery} placeholder="Find by product, size or SKU" accessibilityLabel="Search stock to pack" placeholderTextColor={colors.muted} style={s.input}/>}
    {!packable.length&&<Text style={s.muted}>No recorded stock at this source.</Text>}
-   {packable.map(i=><ItemRow key={i.id} item={i}><Text style={s.muted}>{recordedQuantity(i.balances,location)} on hand</Text><TextInput value={draft[i.id]??''} onChangeText={v=>setDraft(prev=>({...prev,[i.id]:v}))} keyboardType="number-pad" placeholder="0 · exclude" placeholderTextColor={colors.muted} accessibilityLabel={'Pack '+i.sku} style={s.input}/></ItemRow>)}
+   {!!packable.length&&!visiblePackItems.length&&<Text style={s.muted}>No variants match your search.</Text>}
+   {visiblePackItems.map(i=>{
+    const available=recordedQuantity(i.balances,location)??0;
+    const quantity=draft[i.id]??'';
+    const selected=Number(quantity)>0;
+    return <ItemRow key={i.id} item={i}>
+     <Text style={s.muted}>{available} on hand</Text>
+     <Action label={selected?'Leave out':'Include all '+available} onPress={()=>setDraft(prev=>({...prev,[i.id]:selected?'':String(available)}))}/>
+     <TextInput value={quantity} onChangeText={value=>setDraft(prev=>({...prev,[i.id]:value}))} keyboardType="number-pad" placeholder="Quantity to pack" placeholderTextColor={colors.muted} accessibilityLabel={'Quantity to pack for '+labelFor(i)} style={s.input}/>
+    </ItemRow>;
+   })}
    <Action label="Review packing list" primary disabled={busy||!packValid||!packLines.length} onPress={()=>void prepare()}/>
   </>:<>
    <Text style={s.label}>Product / size</Text>
