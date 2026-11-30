@@ -20,6 +20,12 @@ export function AppShell({
   const {client: supabase, review} = useBackend();
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [section,setSection]=useState<'clock'|'directory'|undefined>();
+  const [homeVisit, setHomeVisit] = useState(0);
+  const goHome = () => {
+    setSection(undefined);
+    setActiveTab('home');
+    setHomeVisit(visit => visit + 1);
+  };
   const navigate=(tab:TabKey,next?:'clock'|'directory')=>{setSection(next);setActiveTab(tab);};
   const [employeePhoto, setEmployeePhoto] = useState<string | null>(null);
   const [employeeTitle, setEmployeeTitle] = useState<string | null>(null);
@@ -56,10 +62,10 @@ export function AppShell({
   return (
     <SafeAreaView style={styles.canvas}>
       <View style={[styles.app, constrained && styles.appConstrained]}>
-        {activeTab !== 'inbox' ? <AppHeader bootstrap={bootstrap} photoUrl={employeePhoto} onOpenAccount={() => navigate('more')} /> : null}
+        {activeTab !== 'inbox' ? <AppHeader onHome={tabs.includes('home') ? goHome : undefined} bootstrap={bootstrap} photoUrl={employeePhoto} onOpenAccount={() => navigate('more')} /> : null}
         {review ? <Text style={{color:colors.amber,backgroundColor:colors.surface,padding:8,textAlign:"center",fontWeight:"700"}}>DEMO WORKSPACE · Fictional data</Text> : null}
         <View style={styles.content}>
-          {activeTab === 'home' ? <HomeLaunchpad bootstrap={bootstrap} onNavigate={navigate} /> : null}
+          {activeTab === 'home' ? <HomeLaunchpad key={homeVisit} bootstrap={bootstrap} onNavigate={navigate} /> : null}
           {activeTab === 'inbox' ? <InboxScreen initialDirectory={section==='directory'} /> : null}
           {activeTab === 'calendar' ? <CalendarScreen /> : null}
           {activeTab === 'work' ? <WorkScreen bootstrap={bootstrap} /> : null}
@@ -69,7 +75,7 @@ export function AppShell({
           activeTab={activeTab}
           tabs={tabs}
           unreadCount={bootstrap.notifications.unreadCount}
-          onChange={tab=>navigate(tab)}
+          onChange={tab => tab === 'home' ? goHome() : navigate(tab)}
         />
       </View>
     </SafeAreaView>

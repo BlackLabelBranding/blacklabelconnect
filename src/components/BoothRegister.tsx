@@ -9,6 +9,28 @@ import {colors} from '../theme';
 
 type Booth={id:string;event:string;entity:string;location:string};
 type Order={id:string;booth:string;lines:CartLine[];total:number};
+const artistColors:Record<string,string> = {
+ 'klincher':colors.red, 'clincher':colors.red, 'josh holland band':colors.blue,
+ 'josh holland':colors.blue, 'black vinyl':colors.violet, 'hawt mess':colors.green,
+ 'black label branding':colors.amber, 'black label entertainment':colors.soft,
+};
+function BoothCard({booth,onPress}:{booth:Booth;onPress:()=>void}){
+ const {entity,event,location}=booth;
+ const accent=artistColors[entity.trim().toLowerCase()]??colors.muted;
+ const initials=entity.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
+ return <Pressable accessibilityRole="button" accessibilityLabel={[entity,event,location].join(', ')}
+  onPress={onPress} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:14,padding:16,
+   backgroundColor:colors.surfaceRaised,borderRadius:14,borderLeftWidth:5,borderLeftColor:accent,opacity:pressed ? 0.75 : 1})}>
+  <View style={{width:46,height:46,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:accent}}>
+   <Text style={{color:colors.canvas,fontSize:20,fontWeight:'800'}}>{initials}</Text>
+  </View>
+  <View style={{flex:1,gap:3}}>
+   <Text style={{color:accent,fontWeight:'800'}}>{entity}</Text>
+   <Text style={{color:colors.text,fontSize:18,fontWeight:'700'}}>{event}</Text>
+   <Text style={{color:colors.soft}}>{location}</Text>
+  </View>
+ </Pressable>;
+}
 function Button({label,run,disabled=false}:{label:string;run:()=>void;disabled?:boolean}){
  return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={{padding:14,minHeight:48,backgroundColor:colors.surfaceRaised,borderRadius:8,opacity:disabled?0.5:1}}><Text style={{color:colors.text,fontWeight:'700'}}>{label}</Text></Pressable>;
 }
@@ -99,7 +121,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
  
  <Text style={{color:colors.text,fontWeight:'700'}}>Choose your show</Text>
- {booths.map(b=><Button key={b.id} label={b.event+' · '+b.entity+' · '+b.location} run={()=>{setMessage('');setCatalogState('loading');setBooth(b);}}/>)}
+ {booths.map(b=><BoothCard key={b.id} booth={b} onPress={()=>{setMessage('');setCatalogState('loading');setBooth(b);}}/>)}
  {ready && !booths.length && <Text style={{color:colors.soft}}>No booths available. Ask your manager to check Booth setup and your assignment in Hub.</Text>}
  </ScrollView>}</View>;
 }

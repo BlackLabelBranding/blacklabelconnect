@@ -8,6 +8,7 @@ on:
         required: true
         type: choice
         options:
+          - terminal-device-test
           - terminal-sandbox
           - preview
           - production

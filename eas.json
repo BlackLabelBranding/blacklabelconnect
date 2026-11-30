@@ -19,6 +19,13 @@
       "env": {
         "EXPO_PUBLIC_TERMINAL_SANDBOX": "1"
       }
+    },
+    "terminal-device-test": {
+      "extends": "terminal-sandbox",
+      "env": {
+        "EXPO_PUBLIC_TERMINAL_SANDBOX": "1",
+        "EXPO_PUBLIC_TERMINAL_PHYSICAL_TEST": "1"
+      }
     }
   },
   "submit": {
