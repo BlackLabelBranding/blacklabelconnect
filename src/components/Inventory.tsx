@@ -3,6 +3,7 @@ import {FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, Vie
 import {ChevronRight, ChevronDown, Image as ImageIcon} from 'lucide-react-native';
 import {useBackend} from '../lib/BackendContext';
 import {colors} from '../theme';
+import {recordedQuantity,summarizeRecordedStock,matchesCatalogQuery} from '../inventoryStock';
 
 const entityLogos: Record<string, string> = {
   "branding": "https://xopcttkrmjvwdddawdaa.supabase.co/storage/v1/object/public/Logos/blacklabellogoog.png",
@@ -44,13 +45,13 @@ function groupProducts(items:Variant[],query:string):ProductGroup[]{
   }
   const term=query.trim().toLowerCase();
   const rank=(size:string|null)=>{const i=sizeOrder.indexOf((size??'').toUpperCase());return i<0?100:i;};
-  return [...groups.values()].filter(g=>g.variants.some(v=>[v.name,v.sku,v.size,v.color].join(' ').toLowerCase().includes(term))).map(g=>({...g,variants:g.variants.slice().sort((a,b)=>rank(a.size)-rank(b.size)||(a.size??'').localeCompare(b.size??'')||a.sku.localeCompare(b.sku))}));
+  return [...groups.values()].filter(g=>g.variants.some(v=>matchesCatalogQuery([v.name,v.sku,v.size,v.color],term))).map(g=>({...g,variants:g.variants.slice().sort((a,b)=>rank(a.size)-rank(b.size)||(a.size??'').localeCompare(b.size??'')||a.sku.localeCompare(b.sku))}));
 }
 function ProductPhoto({url}:{url?:string}){
   const [failed,setFailed]=useState(false);
   return <View style={styles.productPhoto}>{url&&!failed?<Image source={{uri:url}} style={styles.logo} resizeMode="contain" onError={()=>setFailed(true)} accessibilityLabel="Product photo"/>:<><ImageIcon color={colors.muted} size={27}/><Text style={styles.photoNote}>No photo</Text></>}</View>;
 }
-function ProductCard({group,locations}:{group:ProductGroup;locations:Entity[]}){
+function ProductCard({group,locations,location}:{group:ProductGroup;locations:Entity[];location:string}){
   const [expanded,setExpanded]=useState(false);
   const prices=group.variants.map(v=>v.sell_price).filter((p):p is number=>typeof p==='number'&&Number.isFinite(p)&&p>0);
   const price=prices.length?(Math.min(...prices)!==Math.max(...prices)?'From ':'')+'$'+Math.min(...prices).toFixed(2):null;
@@ -60,8 +61,8 @@ function ProductCard({group,locations}:{group:ProductGroup;locations:Entity[]}){
       <View style={{flex:1,gap:5,minWidth:0}}><Text style={styles.productName}>{group.name}</Text><Text style={styles.photoNote}>{group.color??'Color unspecified'} · {group.variants.length} {group.variants.length===1?'variant':'variants'}</Text>{price&&<Text style={styles.price}>{price}</Text>}</View>
       {expanded?<ChevronDown color={colors.amber} size={20}/>:<ChevronRight color={colors.amber} size={20}/>}
     </Pressable>
-    <View style={styles.sizeGrid}>{group.variants.map(v=>{const qty=Object.values(v.balances??{});return <View key={v.id} style={styles.sizeChip}><Text style={styles.sizeText}>{v.size??'One size'}</Text><Text style={styles.photoNote}>{qty.length?qty.reduce((a,b)=>a+b,0):'—'}</Text></View>;})}</View>
-    {expanded&&<View style={{gap:10}}>{group.photos.length>1&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{group.photos.map(url=><ProductPhoto key={url} url={url}/>)}</ScrollView>}{group.variants.map(v=><View key={v.id} style={styles.variantDetail}><Text style={styles.entityName}>{v.size??'One size'}</Text><Text style={styles.photoNote}>{v.sku}</Text>{typeof v.sell_price==='number'&&v.sell_price>0&&<Text style={styles.price}>${v.sell_price.toFixed(2)}</Text>}{Object.keys(v.balances??{}).length?Object.entries(v.balances).map(([id,qty])=><Text key={id} style={styles.photoNote}>{locations.find(l=>String(l.id)===id)?.name??id} · {qty} on hand</Text>):<Text style={styles.photoNote}>Uncounted</Text>}</View>)}</View>}
+    <View style={styles.sizeGrid}>{group.variants.map(v=>{const qty=recordedQuantity(v.balances,location);return <View key={v.id} style={styles.sizeChip}><Text style={styles.sizeText}>{v.size??'One size'}</Text><Text style={styles.photoNote}>{qty??'—'}</Text></View>;})}</View>
+    {expanded&&<View style={{gap:10}}>{group.photos.length>1&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{group.photos.map(url=><ProductPhoto key={url} url={url}/>)}</ScrollView>}{group.variants.map(v=><View key={v.id} style={styles.variantDetail}><Text style={styles.entityName}>{v.size??'One size'}</Text><Text style={styles.photoNote}>{v.sku}</Text>{typeof v.sell_price==='number'&&v.sell_price>0&&<Text style={styles.price}>${v.sell_price.toFixed(2)}</Text>}{Object.keys(v.balances??{}).filter(id=>!location||id===location).length?Object.entries(v.balances).filter(([id])=>!location||id===location).map(([id,qty])=><Text key={id} style={styles.photoNote}>{locations.find(l=>String(l.id)===id)?.name??id} · {qty} on hand</Text>):<Text style={styles.photoNote}>Uncounted</Text>}</View>)}</View>}
   </View>;
 }
 type Stock = {items:Variant[]; locations:Entity[]};
@@ -76,6 +77,8 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
   const [entity,setEntity] = useState<Entity|null>(null);
   const [stock,setStock] = useState<Stock|null>(null);
   const [query,setQuery] = useState('');
+  const [location,setLocation] = useState('');
+  const [stockFilter,setStockFilter] = useState<'all'|'available'|'uncounted'|'zero'>('all');
   const [notice,setNotice] = useState('');
   const [revision,refresh] = useState(0);
   useEffect(()=>{
@@ -93,15 +96,21 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
     }
     void read(); return ()=>{active=false;};
   },[client,entity,revision]);
+  const actualLocation=stock?.locations.some(l=>String(l.id)===location)?location:'';
+  const groups=groupProducts(stock?.items??[],query).filter(g=>stockFilter==='all'||g.variants.some(v=>{const q=recordedQuantity(v.balances,actualLocation);return stockFilter==='available'?q!==null&&q>0:stockFilter==='zero'?q===0:q===null;}));
+  const summary=summarizeRecordedStock(stock?.items??[],actualLocation);
   const button=(label:string,run:()=>void)=><Pressable accessibilityRole="button" onPress={run} style={{padding:12,minHeight:44}}><Text style={{color:colors.amber,fontWeight:'700'}}>{label}</Text></Pressable>;
   const card={backgroundColor:colors.surfaceRaised,padding:16,borderRadius:14,marginBottom:8};
   const title={color:colors.text,fontSize:18,fontWeight:'700' as const};
   return <View style={{flex:1,padding:16,gap:10}}>
-    <View style={{flexDirection:'row',justifyContent:'space-between'}}>{button(entity?'‹ Entities':'‹ Home',()=>{if(entity){setStock(null);setQuery('');setEntity(null);}else onBack();})}{button('Refresh',()=>refresh(n=>n+1))}</View>
+    <View style={{flexDirection:'row',justifyContent:'space-between'}}>{button(entity?'‹ Entities':'‹ Home',()=>{if(entity){setStock(null);setQuery('');setLocation('');setStockFilter('all');setEntity(null);}else onBack();})}{button('Refresh',()=>refresh(n=>n+1))}</View>
     <Text style={{...title,fontSize:26}}>{entity?.name??'Inventory'}</Text>
     {notice?<Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>{notice}</Text>:entity?
     <><TextInput accessibilityLabel="Search variants" value={query} onChangeText={setQuery} placeholder="Search product, SKU, size or color" placeholderTextColor={colors.muted} style={{...card,color:colors.text}}/>
-    <FlatList data={groupProducts(stock?.items??[],query)} keyExtractor={g=>g.key} ListEmptyComponent={<Text style={{color:colors.soft}}>{query?'No matching products.':'No products recorded.'}</Text>} renderItem={({item})=><ProductCard group={item} locations={stock?.locations??[]}/>}/></>:
+    <View style={styles.stockSummary}><View style={{flex:1}}><Text style={styles.photoNote}>Recorded units</Text><Text style={styles.statValue}>{summary.units}</Text></View><View style={{flex:1}}><Text style={styles.photoNote}>Uncounted variants</Text><Text style={styles.statValue}>{summary.uncounted}</Text></View></View>
+    <View style={{gap:6}}><Text style={styles.photoNote}>Stock location</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{[{id:'',name:'All locations'},...(stock?.locations??[])].map(l=><Pressable key={l.id||'all'} accessibilityRole="button" accessibilityState={{selected:actualLocation===l.id}} style={[styles.filterChip,actualLocation===l.id&&styles.activeFilter]} onPress={()=>setLocation(l.id)}><Text style={{color:actualLocation===l.id?'#14110B':colors.text,fontWeight:'700'}}>{l.name}</Text></Pressable>)}</ScrollView></View>
+    <ScrollView horizontal style={{flexGrow:0}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{(['all','available','uncounted','zero'] as const).map((f,i)=><Pressable key={f} accessibilityRole="button" accessibilityState={{selected:stockFilter===f}} style={[styles.filterChip,stockFilter===f&&styles.activeFilter]} onPress={()=>setStockFilter(f)}><Text style={{color:stockFilter===f?'#14110B':colors.text,fontWeight:'700'}}>{['All products','In stock','Uncounted','Zero stock'][i]}</Text></Pressable>)}</ScrollView>
+    <FlatList data={groups} keyExtractor={g=>g.key} ListEmptyComponent={<Text style={{color:colors.soft}}>{query||stockFilter!=='all'?'No matching products.':'No products recorded.'}</Text>} renderItem={({item})=><ProductCard group={item} locations={stock?.locations??[]} location={actualLocation}/>}/></>:
     <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:20}} onLayout={e=>setGridWidth(e.nativeEvent.layout.width)}>
       {entities.length===0?<Text style={{color:colors.soft}}>No inventory entities available.</Text>:<>
         <Text style={styles.hint}>Choose a brand to view its inventory.</Text>
@@ -112,6 +121,10 @@ export default function Inventory({onBack}:{onBack:()=>void}) {
 }
 
 const styles=StyleSheet.create({
+  stockSummary:{flexDirection:'row',backgroundColor:colors.surfaceRaised,borderRadius:12,padding:12,gap:12},
+  statValue:{fontSize:21,fontWeight:'800',color:colors.text},
+  filterChip:{paddingHorizontal:12,paddingVertical:10,minHeight:40,borderRadius:9,backgroundColor:colors.surfaceRaised,justifyContent:'center'},
+  activeFilter:{backgroundColor:colors.amber},
   productCard:{backgroundColor:colors.surfaceRaised,borderColor:colors.line,borderWidth:1,borderRadius:16,padding:12,marginBottom:12,gap:12},
   productHeader:{flexDirection:'row',alignItems:'center',gap:12},
   productPhoto:{width:104,height:104,borderRadius:10,backgroundColor:colors.canvas,alignItems:'center',justifyContent:'center',overflow:'hidden',gap:5},
