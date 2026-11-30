@@ -13,6 +13,7 @@
       "buildNumber": "1",
       "icon": "./assets/connect-icon.png",
       "infoPlist": {
+        "CFBundleDisplayName": "BL Connect",
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "When you use a card reader, Black Label Connect uses your location to verify where you are accepting an in-person payment.",
         "NSBluetoothAlwaysUsageDescription": "Black Label Connect uses Bluetooth to connect to nearby card readers for in-person payments."
