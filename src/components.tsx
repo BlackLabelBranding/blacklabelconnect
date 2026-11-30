@@ -30,17 +30,19 @@ const tabIcons: Record<TabKey, ComponentType<LucideProps>> = {
 export function AppHeader({
   bootstrap,
   onOpenAccount,
+  onHome,
   photoUrl,
 }: {
   bootstrap: MobileBootstrap;
   onOpenAccount: () => void;
+  onHome?: () => void;
   photoUrl?: string | null;
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
 
   return (
     <View style={styles.header}>
-      <View style={styles.brandBlock}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Go to Home" disabled={!onHome} onPress={onHome} style={styles.brandBlock}>
         {logoFailed ? (
           <Text style={styles.brandFallback}>BLACK LABEL</Text>
         ) : (
@@ -52,7 +54,7 @@ export function AppHeader({
             style={styles.brandLogo}
           />
         )}
-      </View>
+      </Pressable>
       <View style={styles.headerActions}>
         <Pressable accessibilityLabel="Search" style={styles.iconButton}>
           <Search color={colors.text} size={19} strokeWidth={1.8} />
