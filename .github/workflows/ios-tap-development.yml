@@ -50,14 +50,23 @@ jobs:
           if ! security import signing.p12 -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign; then
             set -o pipefail
             openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
-            trap 'rm -f signing.p12 keychain-import.p12' EXIT
+            trap 'rm -f signing.p12 keychain-import.p12 signing-key.pem profile-certs.pem' EXIT
             if ! "$openssl_bin" pkcs12 -in signing.p12 -passin env:CERT_PASSWORD -noout; then
               echo "::error::OpenSSL could not verify the saved P12 with the saved password. Check the signing secret pair."
               exit 1
             fi
-            "$openssl_bin" pkcs12 -in signing.p12 -passin env:CERT_PASSWORD -noenc |
-              "$openssl_bin" pkcs12 -export -out keychain-import.p12 -passout env:CERT_PASSWORD \
-                -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+            "$openssl_bin" pkcs12 -in signing.p12 -nocerts -out signing-key.pem -passin env:CERT_PASSWORD -passout env:CERT_PASSWORD
+            python3 - <<'PY'
+          import plistlib
+          import ssl
+          from pathlib import Path
+          profile = plistlib.loads(Path("signing.plist").read_bytes())
+          certificates = profile["DeveloperCertificates"]
+          Path("profile-certs.pem").write_text("".join(ssl.DER_cert_to_PEM_cert(cert) for cert in certificates))
+          PY
+            "$openssl_bin" pkcs12 -export -inkey signing-key.pem -passin env:CERT_PASSWORD \
+              -in profile-certs.pem -out keychain-import.p12 -passout env:CERT_PASSWORD \
+              -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
             security import keychain-import.p12 -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
           fi
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
