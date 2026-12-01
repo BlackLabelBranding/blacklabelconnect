@@ -1,0 +1,82 @@
+name: Connect Tap to Pay development build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      EXPO_PUBLIC_TERMINAL_SANDBOX: '1'
+      EXPO_PUBLIC_TERMINAL_PHYSICAL_TEST: '1'
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare native app
+        run: |
+          npm ci
+          npm run check
+          npm run prepare:icon
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Configure development signing
+        env:
+          CERT_DATA: ${{ secrets.CONNECT_IOS_DEV_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.CONNECT_IOS_DEV_P12_PASSWORD }}
+          PROFILE_DATA: ${{ secrets.CONNECT_IOS_DEV_PROFILE_BASE64 }}
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP"
+          printf '%s' "$CERT_DATA" | base64 -D > signing.p12
+          printf '%s' "$PROFILE_DATA" | base64 -D > signing.mobileprovision
+          security cms -D -i signing.mobileprovision > signing.plist
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' signing.plist)
+          mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cp signing.mobileprovision "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"
+          keychain="$RUNNER_TEMP/connect.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security import signing.p12 -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          rm signing.p12
+      - name: Build and verify the signed app
+        run: |
+          cd ios
+          project=$(find . -maxdepth 1 -name '*.xcodeproj' -print -quit)
+          workspace="${project%.xcodeproj}.xcworkspace"
+          scheme=$(basename "$project" .xcodeproj)
+          ruby -rxcodeproj - "$project" <<'RUBY'
+          project = Xcodeproj::Project.open(ARGV.fetch(0))
+          app = project.targets.fetch(project.targets.index { |target| target.product_type == 'com.apple.product-type.application' })
+          app.build_configurations.each do |config|
+            config.build_settings.merge!('CODE_SIGN_STYLE' => 'Manual', 'DEVELOPMENT_TEAM' => '45NV5FX4PG', 'CODE_SIGN_IDENTITY' => 'Apple Development', 'PROVISIONING_PROFILE_SPECIFIER' => 'Black Label Connect Tap to Pay Dev')
+          end
+          project.save
+          RUBY
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" build
+          app=$(find "$RUNNER_TEMP/build/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$RUNNER_TEMP/app.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print com.apple.developer.proximity-reader.payment.acceptance' "$RUNNER_TEMP/app.plist")" = true
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/$(basename "$app")"
+          cd "$RUNNER_TEMP/package"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/BlackLabelConnect.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlackLabelConnect-device-test
+          path: ${{ runner.temp }}/BlackLabelConnect.ipa
+          if-no-files-found: error
+          retention-days: 7
