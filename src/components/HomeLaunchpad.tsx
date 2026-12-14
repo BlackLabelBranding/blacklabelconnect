@@ -1,3 +1,4 @@
+import Pulse from '../Pulse';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, CheckSquare2, Clock3, Inbox, RefreshCw, ContactRound, UserRound, ChevronRight, Package, CreditCard } from 'lucide-react-native';
@@ -18,6 +19,7 @@ const firstName = (name: string) => name.split(/\s+/)[0] || 'there';
 
 export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBootstrap; onNavigate: (tab: TabKey, section?: 'clock' | 'directory') => void }) {
   const {client: supabase, review} = useBackend();
+  const [pulse,setPulse]=useState(false);
   const [canUsePOS,setCanUsePOS]=useState(false);
   const [showPOS,setShowPOS]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
@@ -94,10 +96,12 @@ export function HomeLaunchpad({ bootstrap, onNavigate }: { bootstrap: MobileBoot
   const nextTask = openTasks[0];
   const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', weekday: 'long', timeZone: 'America/Chicago' }).format(new Date());
 
+  if (pulse && !review) return <Pulse full toggle={()=>setPulse(false)} />;
   if (showPOS && !review && canUsePOS) return <BoothRegister employee={bootstrap.user.id} onBack={()=>setShowPOS(false)} />;
   if (showInventory && !review) return <Inventory onBack={()=>setShowInventory(false)} />;
   return (
     <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+      {!review && <Pulse full={false} toggle={()=>setPulse(true)} />}
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.kicker}>BLACK LABEL CONNECT  /  HOME</Text>
