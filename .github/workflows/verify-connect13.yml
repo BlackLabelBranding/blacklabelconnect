@@ -1,0 +1,43 @@
+name: Verify Build 13 backend
+on:
+  push:
+    branches: [verify/connect-13-project]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global eas-cli@18
+      - name: Get exact signed build metadata
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas build:view 91b06df5-c9a3-4219-9dc1-e50b151f6b96 --json > "$RUNNER_TEMP/meta.json"
+      - name: Check production host and photo code in the iOS archive
+        shell: python
+        run: |
+          import json,os,zipfile,urllib.request,plistlib,sys
+          tmp=os.environ['RUNNER_TEMP']
+          b=json.load(open(tmp+'/meta.json'))
+          assert b['project']['id']=='652840aa-94e0-484f-a4a5-d887c703de95'
+          assert str(b['appBuildVersion'])=='13' and b['appVersion']=='1.0.1'
+          assert b['platform']=='IOS'
+          try:
+              urllib.request.urlretrieve(b['artifacts']['buildUrl'],tmp+'/app.ipa')
+          except Exception:
+              sys.exit('Signed archive unavailable')
+          z=zipfile.ZipFile(tmp+'/app.ipa')
+          base=next(n[:-10] for n in z.namelist() if n.count('/')==2 and n.endswith('.app/Info.plist'))
+          pl=plistlib.loads(z.read(base+'Info.plist'))
+          print('Version',pl['CFBundleShortVersionString'],'Build',pl['CFBundleVersion'])
+          js=z.read(base+'main.jsbundle')
+          for key in [b'https://xopcttkrmjvwdddawdaa.supabase.co',b'crm_avatar_save',b'crm_avatar_list',b'crm-avatars',b'hub_sms_contacts']:
+              print(key.decode(),key in js)
+              assert key in js
