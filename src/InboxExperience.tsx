@@ -1,3 +1,5 @@
+import {ContactPhones} from './ContactPhones';
+import {primaryPhonePatch} from './contactPhonePatch.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,7 +25,6 @@ import {
   UsersRound,
   Smartphone,
   RefreshCw,
-  Send,
 } from 'lucide-react-native';
 
 import type {
@@ -48,7 +49,41 @@ import { useBackend } from './lib/BackendContext';
 
 type CrmContact = { id: number; full_name: string | null; company_name: string | null; email: string | null; phone: string | null; avatar_url: string | null };
 const contactFields='id,full_name,company_name,email,phone,avatar_url';
-const phoneKey=(value:string|null|undefined)=>{const d=(value??'').replace(/\D/g,'');return d.length===10?'1'+d:d;};
+function ContactDetails({id,initialPhone,back,edit,changed,call,callError}:{id:number;initialPhone?:string;back:()=>void;edit:(c:CrmContact)=>void;changed:()=>void;call:(c:CrmContact)=>void;callError:string}){
+  const {client,review}=useBackend();
+  const [record,setRecord]=useState<CrmContact|null>(null);
+  const [failed,setFailed]=useState(false);
+  const [retry,reload]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    setFailed(false);
+    void (async()=>{
+      try{
+        if(!client||review) throw Error();
+        const {data,error}=await client.from('contacts').select(contactFields).eq('id',id).single();
+        if(!data||error)throw Error();
+        if(active)setRecord(data as CrmContact);
+      }catch{if(active)setFailed(true);}
+    })();
+    return ()=>{active=false;};
+  },[client,id,review,retry]);
+  return <ScrollView style={styles.container} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:100}}>
+    <View style={styles.nativeHeader}>
+      <Pressable accessibilityLabel="Back to contacts" style={styles.circleAction} onPress={back}><ArrowLeft color={colors.text} size={23}/></Pressable>
+      {record?<>
+        <Text style={styles.nativeTitle}>{contactName(record)}</Text>
+        {!!record.company_name&&<Text style={styles.chatPreview}>{record.company_name}</Text>}
+        <Text style={styles.chatPreview}>Primary phone</Text>
+        <Text selectable style={styles.chatName}>{record.phone||'None'}</Text>
+        {!!record.phone&&<Pressable style={styles.filterPill} onPress={()=>call(record)}><Text style={styles.filterLabel}>Call</Text></Pressable>}
+        {!!callError&&<Text style={styles.loadNotice}>{callError}</Text>}
+        {!!record.email&&<Text selectable style={styles.chatPreview}>{record.email}</Text>}
+        <Pressable style={styles.filterPill} onPress={()=>edit(record)}><Text style={styles.filterLabel}>Edit contact</Text></Pressable>
+      </>:failed?<Pressable onPress={()=>reload(n=>n+1)}><Text style={styles.loadNotice}>Could not load CRM record. Tap to retry.</Text></Pressable>:<ActivityIndicator color={colors.amber}/>}
+    </View>
+    {record&&<ContactPhones id={id} initialPhone={initialPhone} changed={changed}/>}
+  </ScrollView>;
+}
 const contactName=(c:CrmContact)=>c.full_name?.trim()||c.company_name?.trim()||c.phone||'CRM contact';
 function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:()=>void;onSaved:(c:CrmContact)=>void}){
   const {client: supabase} = useBackend();
@@ -63,7 +98,7 @@ function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:(
     try{
       const capability=await supabase.rpc('crm2_has_capability',{p_capability:contact.id?'crm.edit':'crm.create'});
       if(capability.error||capability.data!==true){setError('You do not have permission to save this contact.');return;}
-      const payload={full_name:draft.full_name.trim()||null,company_name:draft.company_name.trim()||null,email:draft.email.trim()||null,phone:draft.phone.trim()||null,avatar_url:draft.avatar_url.trim()||null};
+      const payload={full_name:draft.full_name.trim()||null,company_name:draft.company_name.trim()||null,email:draft.email.trim()||null,...primaryPhonePatch(contact.id,contact.phone,draft.phone),avatar_url:draft.avatar_url.trim()||null};
       const q=contact.id?supabase.from('contacts').update(payload).eq('id',contact.id):supabase.from('contacts').insert(payload);
       const {data,error:err}=await q.select(contactFields).single();
       if(err||!data)throw Error('Contact could not be saved. Check your CRM permissions.');
@@ -72,7 +107,7 @@ function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:(
   }
   return <ScrollView contentContainerStyle={{padding:20,gap:16}} keyboardShouldPersistTaps="handled">
     <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><Pressable disabled={busy} onPress={onCancel}><Text style={{color:colors.amber}}>Cancel</Text></Pressable><Text style={styles.chatName}>{contact.id?'Edit contact':'New contact'}</Text><Pressable disabled={busy} onPress={()=>void save()}><Text style={{color:colors.amber,fontWeight:'800'}}>{busy?'Saving…':'Save'}</Text></Pressable></View>
-    {([['full_name','Name'],['company_name','Company'],['phone','Phone'],['email','Email'],['avatar_url','Photo URL']] as const).map(([key,label])=><View key={key} style={{gap:6}}><Text style={styles.chatPreview}>{label}</Text><TextInput accessibilityLabel={label} value={draft[key]} editable={!busy} onChangeText={v=>setDraft(d=>({...d,[key]:v}))} autoCapitalize={key==='full_name'||key==='company_name'?'words':'none'} keyboardType={key==='phone'?'phone-pad':key==='email'?'email-address':'default'} style={{backgroundColor:'#191D24',color:colors.text,padding:13,borderRadius:10}}/></View>)}
+    {([['full_name','Name'],['company_name','Company'],['phone','Primary phone'],['email','Email'],['avatar_url','Photo URL']] as const).map(([key,label])=><View key={key} style={{gap:6}}><Text style={styles.chatPreview}>{label}</Text><TextInput accessibilityLabel={label} value={draft[key]} editable={!busy} onChangeText={v=>setDraft(d=>({...d,[key]:v}))} autoCapitalize={key==='full_name'||key==='company_name'?'words':'none'} keyboardType={key==='phone'?'phone-pad':key==='email'?'email-address':'default'} style={{backgroundColor:'#191D24',color:colors.text,padding:13,borderRadius:10}}/></View>)}
     {error?<Text style={styles.loadNotice}>{error}</Text>:null}
   </ScrollView>;
 }
@@ -134,23 +169,19 @@ function MessageBubble({
 }
 
 function ThreadExperience({
-  phone, refreshInbox, canSend,
+  phone, refreshInbox,
   conversation,
   onBack,
 }: {
   phone?: string;
   refreshInbox: () => Promise<void>;
-  canSend: boolean;
+
   conversation: EmployeeInboxConversation;
   onBack: () => void;
 }) {
   const {client: supabase} = useBackend();
   const [thread, setThread] = useState<EmployeeInboxThread | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState('');
-  const pending = useRef(new Map<string,string>());
-  const lock = useRef(false);
+
   const generation = useRef(0);
   const threadScrollRef = useRef<ScrollView>(null);
   const initialScrollPending = useRef(true);
@@ -173,36 +204,6 @@ function ThreadExperience({
       if (request === generation.current) { setLoading(false); setRefreshing(false); }
     }
   }, [conversation.id, supabase]);
-
-  const enabled = Boolean(canSend && phone && thread && !sending);
-  async function sendReply() {
-    const text = draft.trim();
-    if (!supabase || !enabled || lock.current || !text || !phone) return;
-    lock.current = true;
-    setSending(true);
-    setNotice('');
-    const key = pending.current.get(text) ?? Date.now() + '-' + Math.random().toString(36).slice(2);
-    pending.current.set(text, key);
-    try {
-      const { data, error } = await supabase.functions.invoke('hub-sms', {
-        body: { conversation_id: conversation.id, to: phone, body: text,
-          purpose: 'conversation', request_key: key },
-      });
-      if (error || !data?.ok) {
-        setNotice(data?.error || 'Check message history before retrying.');
-        return;
-      }
-      pending.current.delete(text);
-      setDraft('');
-      setNotice('Submitted to SMS provider');
-      await Promise.all([load(true), refreshInbox()]);
-    } catch {
-      setNotice('Refresh history before retrying.');
-    } finally {
-      lock.current = false;
-      setSending(false);
-    }
-  }
 
   useEffect(() => {
     initialScrollPending.current = true;
@@ -271,28 +272,8 @@ function ThreadExperience({
           <StatePanel title="No messages yet" detail="This conversation has no message history." />
         )}
       </ScrollView>
-      <View style={styles.composer}>
-        <TextInput
-          accessibilityLabel="Message draft" editable={enabled}
-          multiline
-          maxLength={1600}
-          onChangeText={setDraft}
-          placeholder="Write a reply…"
-          placeholderTextColor={colors.muted}
-          style={styles.composerInput}
-          value={draft}
-        />
-        <Pressable
-          accessibilityLabel="Send SMS reply"
-          accessibilityState={{ disabled: !enabled || !draft.trim() }}
-          disabled={!enabled || !draft.trim()}
-          onPress={sendReply}
-          style={[styles.composerSendDisabled, enabled && !!draft.trim() && {opacity:1}]}
-        >
-          <Send color={enabled && draft.trim() ? colors.amber : colors.muted} size={19} />
-        </Pressable>
-      </View>
-      <Text style={styles.composerNotice}>{notice || (sending ? 'Sending…' : enabled ? 'Business SMS · Drafts stay on this screen' : 'Read only · Check recipient and send access')}</Text>
+      <Text style={styles.composerNotice}>External SMS history · Sending disabled</Text>
+
     </View>
   );
 }
@@ -346,6 +327,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   const [linked,setLinked]=useState<Record<string,CrmContact>>({});
   const [conversationPhones,setConversationPhones]=useState<Record<string,string>>({});
   const [resolution,setResolution]=useState<Record<string,'matched'|'unknown'|'ambiguous'|'failed'>>({});
+  const [initialPhone,setInitialPhone]=useState<string>();
   const [linking,setLinking]=useState(false);
   const [linkSearch,setLinkSearch]=useState('');
   const [linkResults,setLinkResults]=useState<CrmContact[]>([]);
@@ -386,7 +368,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   const [loading,setLoading]=useState(true);
   const [refreshing,setRefreshing]=useState(false);
   const inFlight=useRef(false);
-  const [allowed, setAllowed] = useState(false);
+
   const load=useCallback(async(refresh=false)=>{
     if(inFlight.current)return;
     inFlight.current=true;
@@ -400,13 +382,10 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
         const matched:Record<string,CrmContact> = {};
         const phones:Record<string,string> = {};
         const states:Record<string,'matched'|'unknown'|'ambiguous'|'failed'> = {};
-        let authorized = false;
+
         if (supabase && ids.length && !review) {
-          const [lookup, grant] = await Promise.all([
-            supabase.rpc('hub_sms_contacts', {p_ids: ids}),
-            supabase.rpc('hub_sms_can_send'),
-          ]);
-          authorized = grant.data === true;
+          const lookup=await supabase.rpc('hub_sms_contacts',{p_ids:ids});
+
           for (const row of lookup.data ?? []) {
             const id = row.conversation_id;
             if (row.phone) phones[id] = row.phone;
@@ -414,12 +393,12 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
             states[id] = row.resolution === 'invalid' ? 'failed' : row.resolution;
           }
         }
-        setAllowed(authorized);
+
         setLinked(matched);
         setConversationPhones(phones);
         setResolution(states);
       } else {
-        setAllowed(false);
+
         failures.push('External messages unavailable.');
       }
       if(directory.status==='fulfilled')setPeers(directory.value);else failures.push('Team directory unavailable.');
@@ -435,7 +414,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
         if(data)setPhotos(Object.fromEntries(data.filter(p=>p.user_id&&p.avatar_url).map(p=>[p.user_id,p.avatar_url])));
       }
       setErrors(failures);
-    }catch{setAllowed(false);setErrors(['Unable to refresh messages. Pull down to retry.']);}
+    }catch{setErrors(['Unable to refresh messages. Pull down to retry.']);}
     finally{inFlight.current=false;setLoading(false);setRefreshing(false);}
   },[supabase, review]);
   useEffect(() => {
@@ -453,25 +432,20 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   if(tool==='broadcasts')return <BroadcastExperience onBack={()=>setTool(null)}/>;
   if(editing)return <ContactEditor key={editing.id||'new'} contact={editing} onCancel={()=>setEditing(null)} onSaved={saved=>{
     setEditing(null);setContact(saved);setCrmPage(0);setRetry(r=>r+1);
-    setLinked(previous=>{const next={...previous};for(const [id,c] of Object.entries(next)){if(c.id===saved.id)delete next[id];}for(const [id,phone] of Object.entries(conversationPhones)){if(phoneKey(phone)&&phoneKey(phone)===phoneKey(saved.phone))next[id]=saved;}return next;});
+
     void load();
   }}/>;
-  if(linking&&selected?.external)return <View style={styles.container}><View style={styles.nativeHeader}><Pressable onPress={()=>setLinking(false)}><Text style={styles.filterLabel}>Cancel</Text></Pressable><Text style={styles.nativeTitle}>Add to existing contact</Text><TextInput placeholder="Search CRM contacts" placeholderTextColor={colors.muted} value={linkSearch} onChangeText={setLinkSearch} style={styles.nativeSearchInput}/><Text style={styles.loadNotice}>Choose an existing contact with this phone number or a contact without a primary phone. Existing different phone numbers are protected.</Text></View><ScrollView>{linkResults.map(c=><Pressable key={c.id} disabled={!!c.phone&&phoneKey(c.phone)!==phoneKey(conversationPhones[selected.external!.id])} style={[styles.chatRow,!!c.phone&&phoneKey(c.phone)!==phoneKey(conversationPhones[selected.external!.id])&&{opacity:0.4}]} onPress={()=>{if(c.phone&&phoneKey(c.phone)!==phoneKey(conversationPhones[selected.external!.id]))return;setLinking(false);setEditing({...c,phone:conversationPhones[selected.external!.id]||c.phone});}}><Text style={styles.chatName}>{contactName(c)}</Text></Pressable>)}</ScrollView></View>;
-  if(contact){
-    const name=contact.full_name||contact.company_name||'CRM contact';
-    const row:ChatRow={key:'crm:'+contact.id,name,preview:contact.company_name??'',at:null,unread:null,kind:'external',photo:contact.avatar_url};
-    return <View style={styles.container}><View style={styles.nativeHeader}><Pressable accessibilityLabel="Back to contacts" style={styles.circleAction} onPress={()=>{setContact(null);setCrmError('');}}><ArrowLeft color={colors.text} size={23}/></Pressable><Avatar row={row}/><Text style={styles.nativeTitle}>{name}</Text><Pressable style={styles.filterPill} onPress={()=>setEditing(contact)}><Text style={styles.filterLabel}>Edit Contact</Text></Pressable>{!!contact.company_name&&<Text style={styles.chatPreview}>{contact.company_name}</Text>}
-    {contact.phone?<Text selectable style={styles.chatName} onPress={()=>dial(contact)}>{contact.phone}</Text>:<Text style={styles.loadNotice}>No phone number on file.</Text>}
-    {contact.email?<Text selectable style={styles.chatPreview}>{contact.email}</Text>:null}
-    {!!contact.phone&&<Pressable accessibilityLabel="Call contact" style={styles.filterPill} onPress={()=>dial(contact)}><Text style={styles.filterLabel}>Call</Text></Pressable>}
-    {crmError?<Text style={styles.loadNotice}>{crmError}</Text>:null}
-    <Text style={styles.loadNotice}>Open an existing external SMS conversation to reply.</Text></View></View>;
-  }
+  if(linking&&selected?.external)return <View style={styles.container}><View style={styles.nativeHeader}><Pressable onPress={()=>setLinking(false)}><Text style={styles.filterLabel}>Cancel</Text></Pressable><Text style={styles.nativeTitle}>Add to existing contact</Text><TextInput placeholder="Search CRM contacts" placeholderTextColor={colors.muted} value={linkSearch} onChangeText={setLinkSearch} style={styles.nativeSearchInput}/><Text style={styles.loadNotice}>Choose a contact, then label and save the additional number. Primary numbers stay unchanged.</Text></View><ScrollView>{linkResults.map(c=><Pressable key={c.id} style={styles.chatRow} onPress={()=>{setInitialPhone(conversationPhones[selected.external!.id]);setLinking(false);setContact(c);}}><Text style={styles.chatName}>{contactName(c)} · {c.company_name||c.email||c.phone||c.id}</Text></Pressable>)}</ScrollView></View>;
+  if(contact)return <ContactDetails call={dial} callError={crmError} key={contact.id} id={contact.id} initialPhone={initialPhone}
+    back={()=>{setContact(null);setInitialPhone(undefined);setCrmError('');}}
+    edit={c=>{setInitialPhone(undefined);setEditing(c);}}
+    changed={()=>{setInitialPhone(undefined);void load(true);}}/>;
+
   if(selected?.external){
     const c=selected.external;const match=linked[c.id];const phone=conversationPhones[c.id];
     return <View style={{flex:1}}><View style={{flexDirection:'row',gap:8,padding:8,flexWrap:'wrap'}}>
       {match?<Pressable style={styles.filterPill} onPress={()=>setContact(match)}><Text style={styles.filterLabel}>Contact details</Text></Pressable>:phone&&resolution[c.id]==='unknown'?<><Pressable style={styles.filterPill} onPress={()=>setEditing({id:0,full_name:'',company_name:null,phone,email:null,avatar_url:null})}><Text style={styles.filterLabel}>Create contact</Text></Pressable><Pressable style={styles.filterPill} onPress={()=>{setLinkSearch('');setLinking(true);}}><Text style={styles.filterLabel}>Add to existing</Text></Pressable></>:<Text style={styles.loadNotice}>{resolution[c.id]==='ambiguous'?'Multiple matching contacts. Resolve in Hub CRM.':'Contact lookup unavailable. Refresh to retry.'}</Text>}
-    </View><ThreadExperience key={c.id + ':' + (phone || '')} phone={phone} canSend={allowed && !review} refreshInbox={() => load(true)} conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
+    </View><ThreadExperience key={c.id + ':' + (phone || '')} phone={phone} refreshInbox={() => load(true)} conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
   }
   if(selected)return <TeamChatExperience key={selected.key} initialPeer={selected.peer} initialGroup={selected.group} onBack={back}/>;
   const rows:ChatRow[]=[
