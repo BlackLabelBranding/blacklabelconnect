@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Linking,
   RefreshControl,
@@ -133,15 +134,24 @@ function MessageBubble({
 }
 
 function ThreadExperience({
+  phone, refreshInbox, canSend,
   conversation,
   onBack,
 }: {
+  phone?: string;
+  refreshInbox: () => Promise<void>;
+  canSend: boolean;
   conversation: EmployeeInboxConversation;
   onBack: () => void;
 }) {
   const {client: supabase} = useBackend();
   const [thread, setThread] = useState<EmployeeInboxThread | null>(null);
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef(new Map<string,string>());
+  const lock = useRef(false);
+  const generation = useRef(0);
   const threadScrollRef = useRef<ScrollView>(null);
   const initialScrollPending = useRef(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,26 +159,61 @@ function ThreadExperience({
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
+    const request = ++generation.current;
     refresh ? setRefreshing(true) : setLoading(true);
     setError(null);
     try {
-      setThread(await fetchEmployeeInboxThread(supabase, conversation.id));
+      const result = await fetchEmployeeInboxThread(supabase, conversation.id);
+      if (request === generation.current) setThread(result);
     } catch (caught) {
+      if (request !== generation.current) return;
       setThread(null);
       setError(caught instanceof Error ? caught.message : 'Conversation could not be loaded.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === generation.current) { setLoading(false); setRefreshing(false); }
     }
-  }, [conversation.id]);
+  }, [conversation.id, supabase]);
+
+  const enabled = Boolean(canSend && phone && thread && !sending);
+  async function sendReply() {
+    const text = draft.trim();
+    if (!supabase || !enabled || lock.current || !text || !phone) return;
+    lock.current = true;
+    setSending(true);
+    setNotice('');
+    const key = pending.current.get(text) ?? Date.now() + '-' + Math.random().toString(36).slice(2);
+    pending.current.set(text, key);
+    try {
+      const { data, error } = await supabase.functions.invoke('hub-sms', {
+        body: { conversation_id: conversation.id, to: phone, body: text,
+          purpose: 'conversation', request_key: key },
+      });
+      if (error || !data?.ok) {
+        setNotice(data?.error || 'Check message history before retrying.');
+        return;
+      }
+      pending.current.delete(text);
+      setDraft('');
+      setNotice('Submitted to SMS provider');
+      await Promise.all([load(true), refreshInbox()]);
+    } catch {
+      setNotice('Refresh history before retrying.');
+    } finally {
+      lock.current = false;
+      setSending(false);
+    }
+  }
 
   useEffect(() => {
     initialScrollPending.current = true;
     void load();
     const interval = setInterval(() => {
-      void load(true);
-    }, 30_000);
-    return () => clearInterval(interval);
+      if (AppState.currentState === 'active') void load(true);
+    }, 15000);
+    const wake = AppState.addEventListener('change', state => {
+      if (state === 'active') void load(true);
+    });
+    return () => { clearInterval(interval); wake.remove(); generation.current++; };
   }, [load]);
 
   return (
@@ -183,12 +228,12 @@ function ThreadExperience({
         </Pressable>
         <View style={styles.threadHeaderCopy}>
           <Text numberOfLines={1} style={styles.threadTitle}>{conversation.clientName}</Text>
-          <Text style={styles.threadStatus}>EXTERNAL SMS HISTORY · {conversation.status}</Text>
+          <Text style={styles.threadStatus}>SMS · {phone} · {conversation.status}</Text>
         </View>
         <Pressable
           accessibilityLabel="Refresh conversation"
           disabled={refreshing}
-          onPress={() => void load(true)}
+          onPress={() => { void load(true); void refreshInbox(); }}
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
           {refreshing ? <ActivityIndicator color={colors.text} /> : <RefreshCw color={colors.text} size={19} />}
@@ -228,7 +273,7 @@ function ThreadExperience({
       </ScrollView>
       <View style={styles.composer}>
         <TextInput
-          accessibilityLabel="Message draft"
+          accessibilityLabel="Message draft" editable={enabled}
           multiline
           maxLength={1600}
           onChangeText={setDraft}
@@ -238,15 +283,16 @@ function ThreadExperience({
           value={draft}
         />
         <Pressable
-          accessibilityLabel="Send reply unavailable until secure messaging is connected"
-          accessibilityState={{ disabled: true }}
-          disabled
-          style={styles.composerSendDisabled}
+          accessibilityLabel="Send SMS reply"
+          accessibilityState={{ disabled: !enabled || !draft.trim() }}
+          disabled={!enabled || !draft.trim()}
+          onPress={sendReply}
+          style={[styles.composerSendDisabled, enabled && !!draft.trim() && {opacity:1}]}
         >
-          <Send color={colors.muted} size={19} />
+          <Send color={enabled && draft.trim() ? colors.amber : colors.muted} size={19} />
         </Pressable>
       </View>
-      <Text style={styles.composerNotice}>External SMS history · Sending is disabled. Drafts are not sent or saved.</Text>
+      <Text style={styles.composerNotice}>{notice || (sending ? 'Sending…' : enabled ? 'Business SMS · Drafts stay on this screen' : 'Read only · Check recipient and send access')}</Text>
     </View>
   );
 }
@@ -340,6 +386,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   const [loading,setLoading]=useState(true);
   const [refreshing,setRefreshing]=useState(false);
   const inFlight=useRef(false);
+  const [allowed, setAllowed] = useState(false);
   const load=useCallback(async(refresh=false)=>{
     if(inFlight.current)return;
     inFlight.current=true;
@@ -349,27 +396,32 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
       const failures:string[]=[];
       if(external.status==='fulfilled'){
         setInbox(external.value);
-        const client=supabase;
-        if(client){
-          const ids=external.value.conversations.map(c=>c.id);
-          const {data:conversations,error:phoneError}=ids.length?await client.from('hub_conversations').select('id,phone').in('id',ids):{data:[],error:null};
-          if(!phoneError&&conversations){
-            const phones=Object.fromEntries(conversations.map(c=>[String(c.id),String(c.phone??'')]));
-            setConversationPhones(phones);
-            const matched:Record<string,CrmContact>={};
-            const resolved:Record<string,'matched'|'unknown'|'ambiguous'|'failed'>={};
-            await Promise.all(Object.entries(phones).map(async ([id,phone])=>{
-              const key=phoneKey(phone);if(key.length<7){resolved[id]='failed';return;}
-              const tail=key.slice(-7);const pattern='%'+tail.split('').join('%')+'%';
-              const {data,error}=await client.from('contacts').select(contactFields).ilike('phone',pattern).limit(100);
-              if(error||!data||data.length===100){resolved[id]='failed';return;}
-              const exact=(data??[]).filter(c=>phoneKey(c.phone)===key);
-              if(exact.length===1){matched[id]=exact[0] as CrmContact;resolved[id]='matched';}else resolved[id]=exact.length?'ambiguous':'unknown';
-            }));
-            setLinked(matched);setResolution(resolved);
+        const ids = external.value.conversations.map(c => c.id);
+        const matched:Record<string,CrmContact> = {};
+        const phones:Record<string,string> = {};
+        const states:Record<string,'matched'|'unknown'|'ambiguous'|'failed'> = {};
+        let authorized = false;
+        if (supabase && ids.length && !review) {
+          const [lookup, grant] = await Promise.all([
+            supabase.rpc('hub_sms_contacts', {p_ids: ids}),
+            supabase.rpc('hub_sms_can_send'),
+          ]);
+          authorized = grant.data === true;
+          for (const row of lookup.data ?? []) {
+            const id = row.conversation_id;
+            if (row.phone) phones[id] = row.phone;
+            if (row.contact) matched[id] = row.contact;
+            states[id] = row.resolution === 'invalid' ? 'failed' : row.resolution;
           }
         }
-      }else failures.push('External messages unavailable.');
+        setAllowed(authorized);
+        setLinked(matched);
+        setConversationPhones(phones);
+        setResolution(states);
+      } else {
+        setAllowed(false);
+        failures.push('External messages unavailable.');
+      }
       if(directory.status==='fulfilled')setPeers(directory.value);else failures.push('Team directory unavailable.');
       if(direct.status==='fulfilled')setThreads(direct.value);else failures.push('Direct messages unavailable.');
       if(groupList.status==='fulfilled'){
@@ -383,10 +435,17 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
         if(data)setPhotos(Object.fromEntries(data.filter(p=>p.user_id&&p.avatar_url).map(p=>[p.user_id,p.avatar_url])));
       }
       setErrors(failures);
-    }catch{setErrors(['Unable to refresh messages. Pull down to retry.']);}
+    }catch{setAllowed(false);setErrors(['Unable to refresh messages. Pull down to retry.']);}
     finally{inFlight.current=false;setLoading(false);setRefreshing(false);}
-  },[]);
-  useEffect(()=>{void load();const timer=setInterval(()=>void load(),15000);return()=>clearInterval(timer);},[load]);
+  },[supabase, review]);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void load(); }, 15000);
+    const wake = AppState.addEventListener('change', state => {
+      if (state === 'active') void load();
+    });
+    return () => { clearInterval(timer); wake.remove(); };
+  }, [load]);
   useEffect(()=>{if(!linking||!supabase)return;let live=true;const client=supabase;const term=linkSearch.trim().replace(/[^\\p{L}\\p{N}\\s@.+_-]/gu,' ').slice(0,100);const timer=setTimeout(()=>{void client.from('contacts').select(contactFields).or('full_name.ilike.%'+term+'%,company_name.ilike.%'+term+'%').limit(30).then(({data})=>{if(live)setLinkResults((data??[]) as CrmContact[]);});},250);return()=>{live=false;clearTimeout(timer);};},[linking,linkSearch]);
   const back=()=>{setSelected(null);setCompose(false);void load();};
   if(tool==='approvals')return <ManagerBroadcastExperience onBack={()=>setTool(null)}/>;
@@ -406,13 +465,13 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
     {contact.email?<Text selectable style={styles.chatPreview}>{contact.email}</Text>:null}
     {!!contact.phone&&<Pressable accessibilityLabel="Call contact" style={styles.filterPill} onPress={()=>dial(contact)}><Text style={styles.filterLabel}>Call</Text></Pressable>}
     {crmError?<Text style={styles.loadNotice}>{crmError}</Text>:null}
-    <Text style={styles.loadNotice}>External business SMS sending is not enabled yet.</Text></View></View>;
+    <Text style={styles.loadNotice}>Open an existing external SMS conversation to reply.</Text></View></View>;
   }
   if(selected?.external){
     const c=selected.external;const match=linked[c.id];const phone=conversationPhones[c.id];
     return <View style={{flex:1}}><View style={{flexDirection:'row',gap:8,padding:8,flexWrap:'wrap'}}>
       {match?<Pressable style={styles.filterPill} onPress={()=>setContact(match)}><Text style={styles.filterLabel}>Contact details</Text></Pressable>:phone&&resolution[c.id]==='unknown'?<><Pressable style={styles.filterPill} onPress={()=>setEditing({id:0,full_name:'',company_name:null,phone,email:null,avatar_url:null})}><Text style={styles.filterLabel}>Create contact</Text></Pressable><Pressable style={styles.filterPill} onPress={()=>{setLinkSearch('');setLinking(true);}}><Text style={styles.filterLabel}>Add to existing</Text></Pressable></>:<Text style={styles.loadNotice}>{resolution[c.id]==='ambiguous'?'Multiple matching contacts. Resolve in Hub CRM.':'Contact lookup unavailable. Refresh to retry.'}</Text>}
-    </View><ThreadExperience conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
+    </View><ThreadExperience key={c.id + ':' + (phone || '')} phone={phone} canSend={allowed && !review} refreshInbox={() => load(true)} conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
   }
   if(selected)return <TeamChatExperience key={selected.key} initialPeer={selected.peer} initialGroup={selected.group} onBack={back}/>;
   const rows:ChatRow[]=[
