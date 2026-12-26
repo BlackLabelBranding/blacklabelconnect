@@ -8,7 +8,8 @@ import {colors} from './theme';
 export function ContactPhoto({id,name,changed}:{id:number;name:string;changed:()=>void}){
   const {client,review}=useBackend();
   const [revision,bump]=useState(0);
-  const photo=usePhotos(review?null:client,[id],revision)[id];
+  const [status,report]=useState('Checking Hub…');
+  const photo=usePhotos(review?null:client,[id],revision,report)[id];
   const [busy,setBusy]=useState(false);
   const [edit,setEdit]=useState(false);
   const [failed,setFailed]=useState('');
@@ -46,14 +47,21 @@ export function ContactPhoto({id,name,changed}:{id:number;name:string;changed:()
           bytes=buffer.buffer;
         }
       }
+      report('Verifying with Hub…');
       await savePhoto(client,id,bytes);
+      Alert.alert(mode==='reset'?'Reset confirmed':'Photo confirmed by Hub','CRM contact #'+id+' · Refresh the Hub to see the change.');
       bump(n=>n+1);changed();
-    }catch(e){Alert.alert('Photo unavailable',e instanceof Error?e.message:'Try another photo.');}
+    }catch(e){
+      report('Change unconfirmed. Refresh before retrying.');
+      Alert.alert('Photo unconfirmed',e instanceof Error?e.message:'Check your connection and refresh.');
+    }
     finally{setBusy(false);}
   }
   const button=(label:string,run:()=>void)=><Pressable accessibilityRole="button" disabled={busy} onPress={run} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:colors.amber}}>{label}</Text></Pressable>;
   return <View style={{alignItems:'center'}}>
     {photo&&failed!==photo.uri?<Image source={{uri:photo.uri}} onError={()=>setFailed(photo.uri)} style={{width:80,height:80,borderRadius:40}}/>:<Text style={{fontSize:26,color:colors.amber}}>{name.trim().slice(0,1)}</Text>}
+    <Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>CRM #{id} · {photo&&failed===photo.uri?'Image unavailable':status}</Text>
+    {button('Refresh Hub photo',()=>{setFailed('');report('Checking Hub…');bump(n=>n+1);changed();})}
     {edit&&<View style={{flexDirection:'row',gap:14,flexWrap:'wrap'}}>
       {button(busy?'Saving…':'Choose photo',()=>void change('library'))}
       {Platform.OS!=='web'&&button('Camera',()=>void change('camera'))}
