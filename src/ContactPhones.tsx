@@ -12,6 +12,7 @@ export function ContactPhones({id,initialPhone,changed}:Props) {
   const [rows,setRows]=useState<Row[]|null>(null);
   const [edit,setEdit]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState('');
   const [error,setError]=useState('');
   const [draft,setDraft]=useState<Draft|null>(initialPhone ? {phone:initialPhone,label:'',previous:null} : null);
   const request=useRef(0);
@@ -47,7 +48,7 @@ export function ContactPhones({id,initialPhone,changed}:Props) {
     if(!client||!edit||review||saving.current)return;
     if(!item.phone.trim()||!item.label.trim()){setError('Enter a phone number and label.');return;}
     saving.current=true;
-    setBusy(true);setError('');
+    setBusy(true);setStatus('');setError('');
     try{
       const {error:failure}=await client.rpc('crm_phone_change',{
         p_contact:id,p_phone:item.phone.trim(),p_label:remove?null:item.label.trim(),p_previous:item.previous,
@@ -56,7 +57,7 @@ export function ContactPhones({id,initialPhone,changed}:Props) {
         setError(failure.code==='23505'?'That number is already linked.':failure.code==='P0001'?failure.message:'Could not save. Check your access and refresh.');
         return;
       }
-      setDraft(null);changed();await refresh();
+      setDraft(null);setStatus(remove?'Number unlinked.':'Number saved to Hub.');changed();await refresh();
     } catch {setError('Could not confirm the change. Refresh before retrying.');}
     finally{saving.current=false;setBusy(false);}
   }
@@ -86,6 +87,7 @@ export function ContactPhones({id,initialPhone,changed}:Props) {
       <View style={s.actions}>{action(busy?'Saving…':'Save number',()=>void save(draft))}
         {action('Cancel',()=>{setError('');setDraft(null);})}</View>
     </View>:action('+ Add number',()=>{setError('');setDraft({label:'',phone:'',previous:null});}))}
+    {!!status&&!draft&&!error&&<Text style={{color:colors.green}}>{status}</Text>}
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.red}}>{error}</Text>}
     {action('Refresh numbers',()=>{setError('');void refresh();})}
   </View>;
