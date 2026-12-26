@@ -1,0 +1,51 @@
+name: Connect phone management TestFlight
+on:
+  push:
+    branches: [main, release/connect-contact-phones]
+    paths: ['.github/workflows/connect-contact-testflight.yml', 'src/ContactPhones.tsx', 'src/contactPhonePatch.ts']
+permissions:
+  contents: read
+concurrency:
+  group: connect-contact-testflight-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install --package-lock; fi
+      - run: npm run check
+      - run: npm run prepare:icon
+      - run: npx expo export --platform ios --output-dir /tmp/connect-export
+  testflight:
+    needs: check
+    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Connect contact phones to TestFlight') && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install --package-lock; fi
+      - run: npm run prepare:icon
+      - run: npm install --global eas-cli@18
+      - name: Build signed iOS app and submit only this binary to TestFlight
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN"
+          node -e "if(require('./app.json').expo.extra.eas.projectId!=='652840aa-94e0-484f-a4a5-d887c703de95'||require('./eas.json').submit.production.ios.ascAppId!=='6839845307') process.exit(1)"
+          eas build --platform ios --profile production --non-interactive --wait --json > "$RUNNER_TEMP/build.json"
+          BUILD_ID=$(node -e "const [b]=require(process.env.RUNNER_TEMP+'/build.json'); if(!b||b.status!=='FINISHED'||b.platform!=='IOS'||b.buildProfile!=='production'||b.distribution!=='STORE'||(b.project?.id??b.projectId)!=='652840aa-94e0-484f-a4a5-d887c703de95'||!b.id) process.exit(1);console.log(b.id)")
+          echo "Verified EAS build $BUILD_ID"
+          eas submit --platform ios --profile production --id "$BUILD_ID" --non-interactive --wait
