@@ -30,10 +30,14 @@ jobs:
           assert b['project']['id']=='652840aa-94e0-484f-a4a5-d887c703de95'
           assert str(b['appBuildVersion'])=='13' and b['appVersion']=='1.0.1'
           assert b['platform']=='IOS'
-          try:
-              urllib.request.urlretrieve(b['artifacts']['buildUrl'],tmp+'/app.ipa')
-          except Exception:
-              sys.exit('Signed archive unavailable')
+          for key in ['applicationArchiveUrl','buildUrl']:
+              url=b['artifacts'].get(key)
+              if not url: continue
+              import subprocess
+              result=subprocess.run(['curl','--proto','=https','-fsL','--retry','2','-o',tmp+'/app.ipa','-w','%{http_code}',url],capture_output=True)
+              print(key,result.returncode,result.stdout.decode()[-3:])
+              if result.returncode==0 and zipfile.is_zipfile(tmp+'/app.ipa'): break
+          else: sys.exit('Signed archive unavailable')
           z=zipfile.ZipFile(tmp+'/app.ipa')
           base=next(n[:-10] for n in z.namelist() if n.count('/')==2 and n.endswith('.app/Info.plist'))
           pl=plistlib.loads(z.read(base+'Info.plist'))
