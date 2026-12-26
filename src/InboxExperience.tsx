@@ -1,3 +1,5 @@
+import {ContactPhoto} from './ContactPhoto';
+import {usePhotos} from './sharedPhotos';
 import {ContactPhones} from './ContactPhones';
 import {primaryPhonePatch} from './contactPhonePatch.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -71,6 +73,7 @@ function ContactDetails({id,initialPhone,back,edit,changed,call,callError}:{id:n
     <View style={styles.nativeHeader}>
       <Pressable accessibilityLabel="Back to contacts" style={styles.circleAction} onPress={back}><ArrowLeft color={colors.text} size={23}/></Pressable>
       {record?<>
+        <ContactPhoto id={id} name={contactName(record)} changed={changed}/>
         <Text style={styles.nativeTitle}>{contactName(record)}</Text>
         {!!record.company_name&&<Text style={styles.chatPreview}>{record.company_name}</Text>}
         <Text style={styles.chatPreview}>Primary phone</Text>
@@ -93,12 +96,12 @@ function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:(
     if(!supabase||busy)return;
     if(!draft.full_name.trim()&&!draft.company_name.trim()){setError('Enter a name or company.');return;}
     if(draft.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim())){setError('Enter a valid email.');return;}
-    if(draft.avatar_url.trim()&&!/^https:\/\//i.test(draft.avatar_url.trim())){setError('Photo URL must use HTTPS.');return;}
+  
     setBusy(true);setError('');
     try{
       const capability=await supabase.rpc('crm2_has_capability',{p_capability:contact.id?'crm.edit':'crm.create'});
       if(capability.error||capability.data!==true){setError('You do not have permission to save this contact.');return;}
-      const payload={full_name:draft.full_name.trim()||null,company_name:draft.company_name.trim()||null,email:draft.email.trim()||null,...primaryPhonePatch(contact.id,contact.phone,draft.phone),avatar_url:draft.avatar_url.trim()||null};
+      const payload={full_name:draft.full_name.trim()||null,company_name:draft.company_name.trim()||null,email:draft.email.trim()||null,...primaryPhonePatch(contact.id,contact.phone,draft.phone)};
       const q=contact.id?supabase.from('contacts').update(payload).eq('id',contact.id):supabase.from('contacts').insert(payload);
       const {data,error:err}=await q.select(contactFields).single();
       if(err||!data)throw Error('Contact could not be saved. Check your CRM permissions.');
@@ -107,7 +110,7 @@ function ContactEditor({contact,onCancel,onSaved}:{contact:CrmContact;onCancel:(
   }
   return <ScrollView contentContainerStyle={{padding:20,gap:16}} keyboardShouldPersistTaps="handled">
     <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><Pressable disabled={busy} onPress={onCancel}><Text style={{color:colors.amber}}>Cancel</Text></Pressable><Text style={styles.chatName}>{contact.id?'Edit contact':'New contact'}</Text><Pressable disabled={busy} onPress={()=>void save()}><Text style={{color:colors.amber,fontWeight:'800'}}>{busy?'Saving…':'Save'}</Text></Pressable></View>
-    {([['full_name','Name'],['company_name','Company'],['phone','Primary phone'],['email','Email'],['avatar_url','Photo URL']] as const).map(([key,label])=><View key={key} style={{gap:6}}><Text style={styles.chatPreview}>{label}</Text><TextInput accessibilityLabel={label} value={draft[key]} editable={!busy} onChangeText={v=>setDraft(d=>({...d,[key]:v}))} autoCapitalize={key==='full_name'||key==='company_name'?'words':'none'} keyboardType={key==='phone'?'phone-pad':key==='email'?'email-address':'default'} style={{backgroundColor:'#191D24',color:colors.text,padding:13,borderRadius:10}}/></View>)}
+    {([['full_name','Name'],['company_name','Company'],['phone','Primary phone'],['email','Email']] as const).map(([key,label])=><View key={key} style={{gap:6}}><Text style={styles.chatPreview}>{label}</Text><TextInput accessibilityLabel={label} value={draft[key]} editable={!busy} onChangeText={v=>setDraft(d=>({...d,[key]:v}))} autoCapitalize={key==='full_name'||key==='company_name'?'words':'none'} keyboardType={key==='phone'?'phone-pad':key==='email'?'email-address':'default'} style={{backgroundColor:'#191D24',color:colors.text,padding:13,borderRadius:10}}/></View>)}
     {error?<Text style={styles.loadNotice}>{error}</Text>:null}
   </ScrollView>;
 }
@@ -169,11 +172,12 @@ function MessageBubble({
 }
 
 function ThreadExperience({
-  phone, refreshInbox,
+  phone, refreshInbox, avatar,
   conversation,
   onBack,
 }: {
   phone?: string;
+  avatar?: React.ReactNode;
   refreshInbox: () => Promise<void>;
 
   conversation: EmployeeInboxConversation;
@@ -227,7 +231,7 @@ function ThreadExperience({
         >
           <ArrowLeft color={colors.text} size={22} />
         </Pressable>
-        <View style={styles.threadHeaderCopy}>
+        {avatar}<View style={styles.threadHeaderCopy}>
           <Text numberOfLines={1} style={styles.threadTitle}>{conversation.clientName}</Text>
           <Text style={styles.threadStatus}>SMS · {phone} · {conversation.status}</Text>
         </View>
@@ -328,6 +332,8 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   const [conversationPhones,setConversationPhones]=useState<Record<string,string>>({});
   const [resolution,setResolution]=useState<Record<string,'matched'|'unknown'|'ambiguous'|'failed'>>({});
   const [initialPhone,setInitialPhone]=useState<string>();
+  const [photoRevision,updatePhotos]=useState(0);
+  const shared=usePhotos(review?null:supabase,[...Object.values(linked),...crm].map(c=>c.id),photoRevision);
   const [linking,setLinking]=useState(false);
   const [linkSearch,setLinkSearch]=useState('');
   const [linkResults,setLinkResults]=useState<CrmContact[]>([]);
@@ -439,19 +445,19 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
   if(contact)return <ContactDetails call={dial} callError={crmError} key={contact.id} id={contact.id} initialPhone={initialPhone}
     back={()=>{setContact(null);setInitialPhone(undefined);setCrmError('');}}
     edit={c=>{setInitialPhone(undefined);setEditing(c);}}
-    changed={()=>{setInitialPhone(undefined);void load(true);}}/>;
+    changed={()=>{updatePhotos(n=>n+1);setInitialPhone(undefined);void load(true);}}/>;
 
   if(selected?.external){
     const c=selected.external;const match=linked[c.id];const phone=conversationPhones[c.id];
     return <View style={{flex:1}}><View style={{flexDirection:'row',gap:8,padding:8,flexWrap:'wrap'}}>
       {match?<Pressable style={styles.filterPill} onPress={()=>setContact(match)}><Text style={styles.filterLabel}>Contact details</Text></Pressable>:phone&&resolution[c.id]==='unknown'?<><Pressable style={styles.filterPill} onPress={()=>setEditing({id:0,full_name:'',company_name:null,phone,email:null,avatar_url:null})}><Text style={styles.filterLabel}>Create contact</Text></Pressable><Pressable style={styles.filterPill} onPress={()=>{setLinkSearch('');setLinking(true);}}><Text style={styles.filterLabel}>Add to existing</Text></Pressable></>:<Text style={styles.loadNotice}>{resolution[c.id]==='ambiguous'?'Multiple matching contacts. Resolve in Hub CRM.':'Contact lookup unavailable. Refresh to retry.'}</Text>}
-    </View><ThreadExperience key={c.id + ':' + (phone || '')} phone={phone} refreshInbox={() => load(true)} conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
+    </View><ThreadExperience avatar={match?<Pressable accessibilityLabel="Open contact" onPress={()=>setContact(match)}><Avatar row={{...selected,name:contactName(match),photo:shared[match.id]?.uri||match.avatar_url}}/></Pressable>:null} key={c.id + ':' + (phone || '')} phone={phone} refreshInbox={() => load(true)} conversation={match?{...c,clientName:contactName(match)}:c} onBack={back}/></View>;
   }
   if(selected)return <TeamChatExperience key={selected.key} initialPeer={selected.peer} initialGroup={selected.group} onBack={back}/>;
   const rows:ChatRow[]=[
     ...threads.map(t=>({key:'direct:'+t.id,name:t.peer_name,preview:t.last_body||'No messages yet',at:t.last_at,unread:null,kind:'direct' as const,photo:photos[t.peer_id],peer:{user_id:t.peer_id,name:t.peer_name}})),
     ...groups.map(g=>{const latest=groupLatest[g.id];return {key:'group:'+g.id,name:g.name,preview:latest?latest.sender_name+': '+latest.body:'No messages yet',at:groupLatest[g.id]?.created_at??null,unread:null,kind:'group' as const,group:g};}),
-    ...(inbox?.conversations??[]).map(c=>{const match=linked[c.id];return {key:'external:'+c.id,name:match?contactName(match):titleForConversation(c),photo:match?.avatar_url,preview:c.latestMessage?.body.trim()||'No messages yet',at:c.lastMessageAt??c.latestMessage?.createdAt??null,unread:c.unreadCount,kind:'external' as const,external:c};})
+    ...(inbox?.conversations??[]).map(c=>{const match=linked[c.id];return {key:'external:'+c.id,name:match?contactName(match):titleForConversation(c),photo:match?shared[match.id]?.uri||match.avatar_url:null,preview:c.latestMessage?.body.trim()||'No messages yet',at:c.lastMessageAt??c.latestMessage?.createdAt??null,unread:c.unreadCount,kind:'external' as const,external:c};})
   ];
   const query=search.trim().toLowerCase();
   const matches=(r:ChatRow)=>!query||(r.name+' '+r.preview).toLowerCase().includes(query);
@@ -471,7 +477,7 @@ export function InboxExperience({initialDirectory=false}:{initialDirectory?:bool
     </View>
     <ScrollView style={{flex:1}} contentContainerStyle={styles.nativeList} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>void load(true)} tintColor={colors.amber}/>}>
       {errors.map(e=><Text key={e} style={styles.loadNotice}>{e}</Text>)}
-      {loading?<ActivityIndicator color={colors.amber} style={{marginTop:24}}/>:compose&&composeMode==='External'?<><Text style={styles.loadNotice}>CRM CONTACTS</Text>{crm.map(c=>{const row:ChatRow={key:'crm:'+c.id,name:c.full_name||c.company_name||'CRM contact',preview:[c.company_name,c.phone,c.email].filter(Boolean).join(' · '),at:null,unread:null,kind:'external',photo:c.avatar_url};return <View key={row.key} style={{flexDirection:'row',alignItems:'center'}}><View style={{flex:1,minWidth:0}}><ChatItem row={row} onPress={()=>setContact(c)}/></View>{c.phone?<Pressable accessibilityLabel={'Call '+row.name} style={styles.circleAction} onPress={()=>dial(c)}><Phone color={colors.amber} size={19}/></Pressable>:null}</View>;})}{crmBusy?<ActivityIndicator color={colors.amber}/>:null}{crmError?<><Text style={styles.loadNotice}>{crmError}</Text><Pressable onPress={()=>{setCrmPage(0);setRetry(r=>r+1);}}><Text style={styles.filterLabel}>Try again</Text></Pressable></>:null}{!crmBusy&&!crmError&&!crm.length?<Text style={styles.loadNotice}>No accessible CRM contacts match your search.</Text>:null}{crmMore&&!crmBusy?<Pressable style={styles.filterPill} onPress={()=>setCrmPage(p=>p+1)}><Text style={styles.filterLabel}>Load more contacts</Text></Pressable>:null}</>:compose?<>{directory.filter(matches).map(r=><ChatItem key={r.key} row={r} onPress={()=>setSelected(r)}/>)}{!directory.filter(matches).length&&<Text style={styles.loadNotice}>No matching teammates.</Text>}<Text style={styles.loadNotice}>Select External to search CRM contacts.</Text></>:<>{visible.map(r=><ChatItem key={r.key} row={r} onPress={()=>setSelected(r)}/>)}{!visible.length&&<Text style={styles.loadNotice}>{query?'No matching conversations.':'No conversations here yet.'}</Text>}{filter==='Unread'&&<Text style={styles.loadNotice}>Unread counts are currently available for external SMS only.</Text>}</>}
+      {loading?<ActivityIndicator color={colors.amber} style={{marginTop:24}}/>:compose&&composeMode==='External'?<><Text style={styles.loadNotice}>CRM CONTACTS</Text>{crm.map(c=>{const row:ChatRow={key:'crm:'+c.id,name:c.full_name||c.company_name||'CRM contact',preview:[c.company_name,c.phone,c.email].filter(Boolean).join(' · '),at:null,unread:null,kind:'external',photo:shared[c.id]?.uri||c.avatar_url};return <View key={row.key} style={{flexDirection:'row',alignItems:'center'}}><View style={{flex:1,minWidth:0}}><ChatItem row={row} onPress={()=>setContact(c)}/></View>{c.phone?<Pressable accessibilityLabel={'Call '+row.name} style={styles.circleAction} onPress={()=>dial(c)}><Phone color={colors.amber} size={19}/></Pressable>:null}</View>;})}{crmBusy?<ActivityIndicator color={colors.amber}/>:null}{crmError?<><Text style={styles.loadNotice}>{crmError}</Text><Pressable onPress={()=>{setCrmPage(0);setRetry(r=>r+1);}}><Text style={styles.filterLabel}>Try again</Text></Pressable></>:null}{!crmBusy&&!crmError&&!crm.length?<Text style={styles.loadNotice}>No accessible CRM contacts match your search.</Text>:null}{crmMore&&!crmBusy?<Pressable style={styles.filterPill} onPress={()=>setCrmPage(p=>p+1)}><Text style={styles.filterLabel}>Load more contacts</Text></Pressable>:null}</>:compose?<>{directory.filter(matches).map(r=><ChatItem key={r.key} row={r} onPress={()=>setSelected(r)}/>)}{!directory.filter(matches).length&&<Text style={styles.loadNotice}>No matching teammates.</Text>}<Text style={styles.loadNotice}>Select External to search CRM contacts.</Text></>:<>{visible.map(r=><ChatItem key={r.key} row={r} onPress={()=>setSelected(r)}/>)}{!visible.length&&<Text style={styles.loadNotice}>{query?'No matching conversations.':'No conversations here yet.'}</Text>}{filter==='Unread'&&<Text style={styles.loadNotice}>Unread counts are currently available for external SMS only.</Text>}</>}
     </ScrollView>
     
   </View>;

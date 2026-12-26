@@ -1,8 +1,8 @@
 name: Connect phone management TestFlight
 on:
   push:
-    branches: [main, release/connect-1.0.1]
-    paths: ['app.json', '.github/workflows/connect-contact-testflight.yml', 'src/ContactPhones.tsx', 'src/contactPhonePatch.ts']
+    branches: [main, release/connect-photos]
+    paths: ['src/ContactPhoto.tsx', 'src/InboxExperience.tsx', 'src/sharedPhotos.ts', 'app.json', '.github/workflows/connect-contact-testflight.yml', 'src/ContactPhones.tsx', 'src/contactPhonePatch.ts']
 permissions:
   contents: read
 concurrency:
@@ -29,7 +29,7 @@ jobs:
       - run: npx expo export --platform ios --output-dir /tmp/connect-export
   testflight:
     needs: check
-    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Connect contact phones to TestFlight') && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Connect shared photos to TestFlight') && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:

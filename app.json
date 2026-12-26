@@ -13,6 +13,8 @@
       "buildNumber": "1",
       "icon": "./assets/connect-icon.png",
       "infoPlist": {
+        "NSCameraUsageDescription": "Take a contact photo for the shared Black Label CRM.",
+        "NSPhotoLibraryUsageDescription": "Choose a contact photo for the shared Black Label CRM.",
         "CFBundleDisplayName": "BL Connect",
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "When you use a card reader, Black Label Connect uses your location to verify where you are accepting an in-person payment.",
