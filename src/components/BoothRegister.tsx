@@ -1,3 +1,4 @@
+import MerchFunds from './MerchFunds';
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Text,View} from 'react-native';
 import QuickCharge from './QuickCharge';
@@ -117,7 +118,8 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  {catalogState==='loading'?<Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>Loading booth stock…</Text>:
  catalogState==='error'?<><Text accessibilityLiveRegion="polite" style={{color:colors.soft}}>Couldn’t load stock for this booth.</Text><Button label="Retry stock lookup" run={()=>refresh(n=>n+1)}/></>:
  products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
- <ScrollView contentContainerStyle={{gap:10}}>
+ <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
+ <MerchFunds/>
  {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
  
  <Text style={{color:colors.text,fontWeight:'700'}}>Choose your show</Text>
