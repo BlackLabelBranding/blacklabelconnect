@@ -6,7 +6,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "build": "npm run prepare:icon && expo export -p web",
+    "build": "node .github/scripts/check-pack.cjs && npm run prepare:icon && expo export -p web",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
