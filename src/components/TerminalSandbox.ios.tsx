@@ -43,11 +43,14 @@ function Checkout({request,location,newOrder,employee}:{employee:string;request:
   finally{lock.current=false;setBusy(false);}
  }
  async function discover(){
+  setMessage('Preparing Tap to Pay on iPhone. Please wait…');
   const init=await terminal.initialize();if(init.error)throw Error(init.error.message);
   const result=await terminal.discoverReaders({discoveryMethod:'tapToPay',simulated:!physicalReader});
   if(result.error)throw Error(result.error.message);
+  setMessage('Choose Connect reader to continue setup.');
  }
  async function connect(){
+  setMessage('Configuring reader. Payments are unavailable until ready. Only authorized representatives may accept Apple terms.');
   const reader=terminal.discoveredReaders[0];if(!reader)throw Error('Discover a reader first.');
   if(!location.current){const setup=await request({action:'token'});if(!setup.location)throw Error('Terminal location unavailable.');location.current=setup.location;}
   const r=await terminal.connectReader({reader,discoveryMethod:'tapToPay',locationId:location.current,merchantDisplayName:'Black Label'});
@@ -58,7 +61,7 @@ function Checkout({request,location,newOrder,employee}:{employee:string;request:
   if(!/^\d{1,6}(\.\d{1,2})?$/.test(amount))throw Error('Enter an amount in dollars and cents.');
   const cents=Math.round(Number(amount)*100);
   if(cents<50)throw Error('Minimum amount is $0.50.');
-  setReceipt('');
+  setReceipt('');setMessage('Checking payment…');
   let row:Pending=pending||{id:await newOrder(),cents,started:Date.now()};
   if(row.cents!==cents)throw Error('Verify the original total.');
   if(!pending)await save(row);
@@ -71,17 +74,19 @@ function Checkout({request,location,newOrder,employee}:{employee:string;request:
   const status=()=>request({action:'status',order:row.id,intent:row.intent});
   let state=await status();
   if(state.id!==row.intent||state.cents!==cents)throw Error('Payment mismatch. Check Stripe.');
-  if(!checkOnly&&state.status==='requires_payment_method'){
+  if(!checkOnly&&(state.status==='requires_payment_method'||state.status==='requires_confirmation')){
    if(Date.now()-row.started>20*3600000)throw Error('Check Stripe before continuing an old payment.');
    const intent=await request({action:'quick-charge',order:row.id,cents});
    if(!intent.clientSecret||intent.id!==row.intent)throw Error('Payment changed. Check Stripe.');
    const found=await terminal.retrievePaymentIntent(intent.clientSecret);
    if(found.error||!found.paymentIntent)throw Error(found.error?.message||'Intent unavailable.');
+   setMessage('Processing payment…');
    const result=await terminal.processPaymentIntent({paymentIntent:found.paymentIntent});
    if(result.error)setMessage(result.error.message);
    state=await status();
   }
   if(state.id!==row.intent||state.cents!==cents)throw Error('Verify payment in Stripe.');
+  if(state.status==='requires_confirmation'){setMessage('Confirmation interrupted. Resume this payment with the same amount.');return;}
   if(state.status==='requires_payment_method'){setMessage('Payment method required. Retry the same amount or cancel in Stripe.');return;}
   if(!['succeeded','canceled','refunded'].includes(state.status||''))throw Error('Payment pending. Check status only. Do not charge again.');
   await AsyncStorage.removeItem(key);
@@ -89,9 +94,9 @@ function Checkout({request,location,newOrder,employee}:{employee:string;request:
   setReceipt(state.receipt||'');setPending(null);setAmount('');
  }
  return <View style={{gap:10}}><Text style={{color:'white'}}>Tap to Pay · {readerLabel} · {live?'LIVE · USD':'test mode'}</Text>
- <Text style={{color:'white'}}>Connect this iPhone and follow Apple’s setup prompts. Confirm the amount, then hold the card or wallet near the top of the iPhone until the result appears.</Text>
+ <Text style={{color:'white'}}>Only an authorized representative can accept Apple’s terms. Contact your administrator for setup. Confirm the amount, then hold the card or wallet near the top of the iPhone until the result appears.</Text>
  {!terminal.connectedReader && <><Button title={'Discover '+readerLabel} disabled={busy || terminal.discoveredReaders.length>0} onPress={()=>void run(discover)}/>
- <Button title="Connect reader" disabled={busy||!terminal.discoveredReaders.length} onPress={()=>void run(connect)}/></>}
+ <Button title="Connect reader and review terms if prompted" disabled={busy||!terminal.discoveredReaders.length} onPress={()=>void run(connect)}/></>}
  <TextInput accessibilityLabel="Amount in dollars" keyboardType="decimal-pad" editable={ready&&!busy&&!pending} placeholder="0.00" placeholderTextColor="#aaa" style={{color:'white'}} value={amount} onChangeText={setAmount}/>
  <Button title={live?'Tap to Pay on iPhone · $'+(amount||'0.00'):'Run test charge'} disabled={!ready||busy||!terminal.connectedReader} onPress={()=>void run(()=>pay())}/>
  {pending&&<Button title="Check payment status" disabled={busy} onPress={()=>void run(()=>pay(true))}/>}
