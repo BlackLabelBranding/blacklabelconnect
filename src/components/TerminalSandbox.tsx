@@ -1,1 +1,1 @@
-export default function TerminalSandbox(){return null;}
+export default function TerminalSandbox(_props:{employee:string}){return null;}

@@ -120,7 +120,7 @@ export default function BoothRegister({employee,onBack}:{employee:string;onBack:
  products.length===0?<Text style={{color:colors.soft}}>No priced stock loaded for this booth.</Text>:<MerchCart key={booth.id+revision} products={products} onReview={lines=>void review(lines)}/>}</>:
  <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
  <MerchFunds/>
- {process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1' && <TerminalSandbox/>}
+ {(process.env.EXPO_PUBLIC_TERMINAL_SANDBOX==='1'||process.env.EXPO_PUBLIC_TERMINAL_LIVE==='1') && <TerminalSandbox key={employee} employee={employee}/>}
  
  <Text style={{color:colors.text,fontWeight:'700'}}>Choose your show</Text>
  {booths.map(b=><BoothCard key={b.id} booth={b} onPress={()=>{setMessage('');setCatalogState('loading');setBooth(b);}}/>)}
