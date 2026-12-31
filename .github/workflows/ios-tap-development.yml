@@ -29,6 +29,33 @@ jobs:
           BL_AI_BUILD: '1'
           BL_REVIEWED_HEAD: ${{ inputs.reviewed_sha }}
         run: node .github/scripts/check-pack.cjs --check
+      - name: Install the same EAS tooling as Connect releases
+        run: npm install --global eas-cli@18
+      - name: Validate shared sign-in before native compilation
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -eu
+          umask 077
+          cfg="$RUNNER_TEMP/connect.env"
+          trap 'rm -f "$cfg"' EXIT
+          eas env:pull production --non-interactive --path "$cfg" >/dev/null
+          node --input-type=module - "$cfg" <<'NODE'
+          import {parseEnv} from 'node:util';
+          import {readFileSync,appendFileSync} from 'node:fs';
+          const config=parseEnv(readFileSync(process.argv[2],'utf8'));
+          const url=config.EXPO_PUBLIC_SUPABASE_URL;
+          const key=config.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || config.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+          const ref=readFileSync('src/auth/config.ts','utf8').match(/BLACK_LABEL_AUTH_PROJECT_REF = '([a-z0-9]+)'/)[1];
+          if(!url||url.replace(/\/$/,'')!=='https://'+ref+'.supabase.co'||!key||!/^[A-Za-z0-9._-]+$/.test(key))throw Error('Missing or incorrect public Connect configuration');
+          if(!key.startsWith('sb_publishable_')){
+            const claims=JSON.parse(Buffer.from(key.split('.')[1],'base64url'));
+            if(claims.role!=='anon'||claims.ref!==ref)throw Error('Wrong public key');
+          }
+          const check=await fetch(url.replace(/\/$/,'')+'/auth/v1/settings',{headers:{apikey:key},redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(!check.ok)throw Error('Shared sign-in unavailable');
+          appendFileSync(process.env.GITHUB_ENV,'EXPO_PUBLIC_SUPABASE_URL='+url+'\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY='+key+'\n');
+          NODE
       - name: Prepare native app
         run: |
           npm ci
