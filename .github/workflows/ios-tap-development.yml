@@ -1,6 +1,11 @@
 name: Connect Tap to Pay development build
 on:
   workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: 'Reviewed main commit (full SHA)'
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -19,6 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify reviewed checkout
+        env:
+          BL_AI_BUILD: '1'
+          BL_REVIEWED_HEAD: ${{ inputs.reviewed_sha }}
+        run: node .github/scripts/check-pack.cjs --check
       - name: Prepare native app
         run: |
           npm ci
@@ -39,6 +49,15 @@ jobs:
           printf '%s' "$CERT_DATA" | base64 -D > signing.p12
           printf '%s' "$PROFILE_DATA" | base64 -D > signing.mobileprovision
           security cms -D -i signing.mobileprovision > signing.plist
+          python3 - <<'PY'
+          import plistlib, datetime, os
+          profile = plistlib.load(open("signing.plist","rb"))
+          count = len(profile.get("ProvisionedDevices", []))
+          assert count and profile["ExpirationDate"] > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          assert profile["Entitlements"].get("com.apple.developer.proximity-reader.payment.acceptance") is True
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as report:
+              print(f"Development profile covers {count} registered device(s). Expires {profile['ExpirationDate'].date()}. Stripe test mode only.",file=report)
+          PY
           uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' signing.plist)
           mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           cp signing.mobileprovision "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"
